@@ -1,3 +1,5 @@
+<p align="right"><a href="README.md">English</a> · <a href="README.ru.md">Русский</a></p>
+
 <p align="center"><img src="assets/icon.png" width="112" alt="Madify icon"></p>
 
 <h1 align="center">Madify</h1>
@@ -40,11 +42,11 @@ cargo build --release -p madify
 | `src/translate.rs` | Page translator and quick translate, contributed by [PhamTriHien](https://github.com/PhamTriHien) |
 | `src/google.rs`, `src/sync.rs` | Optional Google sign-in (OAuth) and sync |
 | `setup/` | The installer and uninstaller (one self-drawn exe) |
-| `assets/` | Icon, logo, and `lang.txt` (the six-language string table) |
+| `assets/` | Icon, logo, and `lang.txt` (the seven-language string table) |
 | `store/` | Microsoft Store packaging |
 | `build.ps1` | Builds the browser, the installer, and the portable zip into `dist\` |
 
-Interface strings are keyed in Indonesian in the code and translated in `assets/lang.txt` as `id|en|es|zh|ar|vi`. The tests check that every key is present in all six languages.
+Interface strings are keyed in Indonesian in the code and translated in `assets/lang.txt` as `id|en|es|zh|ar|vi|ru`. The Russian interface is selected automatically on Russian Windows during the first launch; otherwise English is used until the user chooses another language. The tests check that every key is present in all seven languages.
 
 ## Contributing
 
@@ -59,7 +61,7 @@ Please keep the code style consistent with what is already there. Contributors a
 
 ## Google sign-in (optional)
 
-Google sign-in needs a `google.json` OAuth client file from Google Cloud. It is read at build time (and at runtime from beside `Madify.exe` or the data folder) and is intentionally **git-ignored** — it is never committed. The browser builds and runs fine without it; Google sign-in is simply disabled.
+Google asks for a client secret when Madify signs in. The secret is not in the app or in this repository: a small helper in [`server`](server) adds it to the token request and stores nothing. To use your own Google Cloud client instead, put its `google.json` beside `Madify.exe` or in the data folder. That file is git-ignored and is never built into the app.
 
 ## License
 

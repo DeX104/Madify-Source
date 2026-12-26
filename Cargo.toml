@@ -1,6 +1,6 @@
 [package]
 name = "madify"
-version = "1.2.2"
+version = "1.2.3"
 edition = "2021"
 description = "A light web browser for Windows, written in Rust"
 repository = "https://github.com/madriztra/Madify"
@@ -13,6 +13,9 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 webview2-com = "0.39"
 windows = { version = "0.62", features = [
+    "Data_Xml_Dom",
+    "Foundation",
+    "UI_Notifications",
     "Wdk_System_SystemServices",
     "Win32_Foundation",
     "Win32_Graphics_Dwm",

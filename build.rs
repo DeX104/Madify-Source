@@ -1,8 +1,4 @@
 fn main() {
-    // The Google Client ID (optional) is embedded when google.json exists in this folder.
-    println!("cargo:rerun-if-changed=google.json");
-    let out = std::path::Path::new(&std::env::var("OUT_DIR").unwrap()).join("google.json");
-    std::fs::write(out, std::fs::read("google.json").unwrap_or_default()).unwrap();
     println!("cargo:rerun-if-changed=assets/madify.ico");
     let mut res = winresource::WindowsResource::new();
     res.set_icon("assets/madify.ico");
@@ -21,7 +17,7 @@ fn main() {
 
 const MANIFEST: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
-  <assemblyIdentity type="win32" name="Madriztra.Madify" version="1.2.2.0" processorArchitecture="*"/>
+  <assemblyIdentity type="win32" name="Madriztra.Madify" version="1.2.3.0" processorArchitecture="*"/>
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3"><security><requestedPrivileges>
     <requestedExecutionLevel level="asInvoker" uiAccess="false"/>
   </requestedPrivileges></security></trustInfo>
