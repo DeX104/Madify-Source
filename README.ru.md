@@ -42,7 +42,7 @@ cargo build --release -p madify
 | `src/translate.rs` | Переводчик веб-страниц и выделенного текста; автор — [PhamTriHien](https://github.com/PhamTriHien) |
 | `src/google.rs`, `src/sync.rs` | Необязательный вход через Google (OAuth) и синхронизация |
 | `setup/` | Установщик и деинсталлятор — отдельное приложение с собственным интерфейсом |
-| `assets/` | Значки, логотип и таблица переводов `lang.txt` для семи языков |
+| `assets/` | Значки, логотип и таблица переводов `lang.txt` для семи языков; автор русского перевода — [Voinorovskii](https://github.com/Voinorovskii) |
 | `store/` | Файлы для Microsoft Store |
 | `build.ps1` | Сборка браузера, установщика и портативного архива в `dist\` |
 

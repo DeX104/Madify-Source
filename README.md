@@ -42,7 +42,7 @@ cargo build --release -p madify
 | `src/translate.rs` | Page translator and quick translate, contributed by [PhamTriHien](https://github.com/PhamTriHien) |
 | `src/google.rs`, `src/sync.rs` | Optional Google sign-in (OAuth) and sync |
 | `setup/` | The installer and uninstaller (one self-drawn exe) |
-| `assets/` | Icon, logo, and `lang.txt` (the seven-language string table) |
+| `assets/` | Icon, logo, and `lang.txt` (the seven-language string table; Russian contributed by [Voinorovskii](https://github.com/Voinorovskii)) |
 | `store/` | Microsoft Store packaging |
 | `build.ps1` | Builds the browser, the installer, and the portable zip into `dist\` |
 
