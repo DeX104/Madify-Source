@@ -21,6 +21,8 @@ pub struct Settings {
     /// Where ads are blocked (see `blocker::set_scope`), and the sites that choice is about.
     pub block_at: u8,
     pub block_sites: Vec<String>,
+    /// Sites where Madify's own ad blocker works instead of Brave's.
+    pub classic_sites: Vec<String>,
     /// Sites that open although their certificate is not valid.
     pub certs: Vec<String>,
     /// Where the small video window was last: left, top, width, height.
@@ -87,6 +89,9 @@ pub struct Settings {
     pub ask_dl: bool,
     /// Large files are fetched over every network at once.
     pub split_dl: bool,
+    /// Connections per network, and the ids of the network adapters that are left out.
+    pub plexo_streams: usize,
+    pub plexo_off: Vec<String>,
     /// The web engine draws without the graphics card.
     pub no_gpu: bool,
     /// Sites without a dark mode are darkened while Madify itself is dark.
@@ -125,6 +130,7 @@ impl Default for Settings {
             adblock: true,
             block_at: 0,
             block_sites: Vec::new(),
+            classic_sites: Vec::new(),
             certs: Vec::new(),
             pip_at: None,
             sleep_secs: 30,
@@ -160,6 +166,8 @@ impl Default for Settings {
             downloads: String::new(),
             ask_dl: false,
             split_dl: true,
+            plexo_streams: 4,
+            plexo_off: Vec::new(),
             no_gpu: false,
             web_dark: false,
             plain_icons: false,

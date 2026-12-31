@@ -29,6 +29,8 @@ pub struct Dl {
     last: Instant,
     /// Finished, but the file has since been moved or deleted.
     gone: bool,
+    /// What each network did, for the Plexo page. Stays after the download has ended.
+    track: Option<std::sync::Arc<crate::media::plexo::Track>>,
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -214,7 +216,7 @@ impl App {
         for d in load::<Vec<Saved>>(&self.dir, "unduhan.json").unwrap_or_default() {
             self.dls.push(Dl {
                 tab: 0, op: None, job: None, keep: true, path: d.path, host: d.host, got: d.size, total: d.size, state: State::Done, why: "",
-                marks: VecDeque::new(), speed: 0.0, active: Duration::ZERO, last: Instant::now(), gone: false,
+                marks: VecDeque::new(), speed: 0.0, active: Duration::ZERO, last: Instant::now(), gone: false, track: None,
             });
         }
     }
@@ -229,7 +231,7 @@ impl App {
     }
 
     /// Whether a download of `tab` may be remembered.
-    fn dl_keep(&self, tab: u64) -> bool {
+    pub(super) fn dl_keep(&self, tab: u64) -> bool {
         !self.private && self.index(tab).is_none_or(|i| self.tabs[i].burn.is_none())
     }
 
@@ -247,22 +249,78 @@ impl App {
 
     /// Ask the server of a large download whether it hands the file out in parts. The engine waits meanwhile.
     pub(super) fn dl_try(&mut self, a: engine::DlAsk) {
-        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let Some(v) = self.index(a.tab).and_then(|i| self.tabs[i].view.as_ref()) else { return a.begin() };
-        let (id, tx, hwnd) = (NEXT.fetch_add(1, Relaxed), self.split_tx.clone(), self.hwnd.0 as isize);
-        let (url, page, ua, name, total) = (a.url(), v.source(), v.agent(), a.path.clone(), a.total());
+        let (page, name, total) = (v.source(), a.path.clone(), a.total());
+        let id = self.dl_ask(v, a.url(), move |url, ua, cookie| crate::media::plexo::plan(url, &page, ua, cookie, &name, total));
+        self.splits.push((id, a));
+    }
+
+    /// Ask a server on another thread, with the cookies of this view. The answer arrives in `dl_plans` under the number
+    /// returned here.
+    fn dl_ask(&self, v: &View, url: String, ask: impl FnOnce(&str, &str, &str) -> Option<crate::media::plexo::Plan> + Send + 'static) -> usize {
+        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let (id, tx, hwnd, ua) = (NEXT.fetch_add(1, Relaxed), self.split_tx.clone(), self.hwnd.0 as isize, v.agent());
         v.cookies_for(&url.clone(), move |cookie| {
             std::thread::spawn(move || {
-                let _ = tx.send((id, crate::media::plexo::plan(&url, &page, &ua, &cookie, &name, total)));
+                let _ = tx.send((id, ask(&url, &ua, &cookie)));
                 let _ = unsafe { PostMessageW(Some(HWND(hwnd as _)), WM_SPLIT, WPARAM(0), LPARAM(0)) };
             });
         });
-        self.splits.push((id, a));
+        id
+    }
+
+    /// A link typed on the Plexo page of `tab`.
+    pub(super) fn dl_add(&mut self, tab: u64, url: String) {
+        let Some(v) = self.index(tab).and_then(|i| self.tabs[i].view.as_ref()) else { return };
+        let id = self.dl_ask(v, url.clone(), |url, ua, cookie| crate::media::plexo::probe(url, "", ua, cookie, None));
+        self.adds.push((id, tab, url, self.dl_keep(tab)));
+    }
+
+    fn dl_added(&mut self, (_, tab, url, keep): (usize, u64, String, bool), plan: Option<crate::media::plexo::Plan>) {
+        let Some(plan) = plan else {
+            // A web page, a program, or a server without parts: an ordinary tab knows what to do with it.
+            self.plexo_say(tab, "This link cannot be split, so Madify opened it in a tab.");
+            return self.open_back(tab, &url);
+        };
+        let name = if plan.name.is_empty() { "download".into() } else { crate::media::sanitize_filename(&plan.name) };
+        let to = crate::media::target_dir(&self.set.downloads).join(name);
+        self.dl_job(crate::media::plexo::start(plan, &to), keep);
+        self.plexo_say(tab, "");
+    }
+
+    /// The downloads the Plexo page shows, oldest first.
+    pub(super) fn dl_tracks(&self) -> Vec<serde_json::Value> {
+        let one = |d: &Dl| {
+            let mut v = d.track.as_ref()?.json();
+            let state = match d.state { State::Run => "run", State::Paused => "paused", State::Done => "done", State::Stopped => "stopped" };
+            v["state"] = state.into();
+            v["name"] = d.name().into();
+            v["got"] = d.got.into();
+            v["total"] = d.total.into();
+            v["why"] = tr(d.why).into();
+            Some(v)
+        };
+        self.dls.iter().filter_map(one).collect()
+    }
+
+    /// A button of the Plexo page; the numbers are those of `dl_act`.
+    pub(super) fn dl_track_act(&mut self, id: u64, what: u8) {
+        if let Some(i) = self.dls.iter().position(|d| d.track.as_ref().is_some_and(|t| t.id == id)) {
+            let over = matches!(self.dls[i].state, State::Done | State::Stopped);
+            if over == matches!(what, 0 | 3 | 4) {
+                self.dl_act(i, what);
+            }
+        }
     }
 
     /// Take over the downloads that can be split, and leave the others to the engine.
     pub(super) fn dl_plans(&mut self) {
         while let Ok((id, plan)) = self.split_rx.try_recv() {
+            if let Some(i) = self.adds.iter().position(|a| a.0 == id) {
+                let a = self.adds.remove(i);
+                self.dl_added(a, plan);
+                continue;
+            }
             let Some(i) = self.splits.iter().position(|s| s.0 == id) else { continue };
             let a = self.splits.remove(i).1;
             let Some(plan) = plan else {
@@ -282,7 +340,7 @@ impl App {
         let mut d = Dl {
             tab,
             host: host_of(&engine::dl_url(&op)).into(), op: Some(op), job: None, keep, path: PathBuf::new(), got: 0, total: 0, state: State::Run,
-            why: "", marks: VecDeque::new(), speed: 0.0, active: Duration::ZERO, last: Instant::now(), gone: false,
+            why: "", marks: VecDeque::new(), speed: 0.0, active: Duration::ZERO, last: Instant::now(), gone: false, track: None,
         };
         d.poll();
         self.dls.push(d);
@@ -294,8 +352,9 @@ impl App {
         self.dl_job(crate::media::start_download(item, cookie, &dir), keep);
     }
 
-    fn dl_job(&mut self, job: std::sync::Arc<crate::media::Job>, keep: bool) {
+    pub(super) fn dl_job(&mut self, job: std::sync::Arc<crate::media::Job>, keep: bool) {
         let mut d = Dl {
+            track: job.track.clone(),
             tab: 0, host: job.host.clone(), op: None, job: Some(job), keep, path: PathBuf::new(), got: 0, total: 0, state: State::Run,
             why: "", marks: VecDeque::new(), speed: 0.0, active: Duration::ZERO, last: Instant::now(), gone: false,
         };
@@ -389,6 +448,10 @@ impl App {
             (0 | 3, _) if !d.path.exists() => {
                 LOOKED.set(None);
                 self.modals.push(Modal::Msg(tr("Berkasnya sudah tidak ada di folder unduhan.").into()));
+            }
+            (0, _) if d.path.extension().is_some_and(|e| e.eq_ignore_ascii_case("torrent")) => {
+                let (name, path) = (d.name(), d.path.clone());
+                self.plexo_file(name, &path);
             }
             (0, _) => unsafe {
                 windows::Win32::UI::Shell::ShellExecuteW(Some(self.hwnd), w!("open"), &HSTRING::from(d.path.as_path()), None, None, SW_SHOWNORMAL);

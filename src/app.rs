@@ -31,6 +31,8 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 pub(crate) mod dl;
 #[path = "ext.rs"]
 mod ext;
+#[path = "plexo_page.rs"]
+mod plexo_page;
 #[path = "intro.rs"]
 mod intro;
 #[path = "ui.rs"]
@@ -92,7 +94,7 @@ pub enum Cmd {
     NewTab, CloseTab, Reopen, NextTab, PrevTab, TabN(usize), FocusUrl, Reload, Back, Forward, Home,
     Star, History, Bookmarks, Downloads, Settings, Memory, Private, ToggleBar, Fullscreen, Print, SavePage,
     ZoomIn, ZoomOut, ZoomReset, Quit, Burn, Unfull,
-    Pip, SideTabs, Extensions, Reader, Translate, Media, OpenFile,
+    Pip, SideTabs, Extensions, Reader, Translate, Media, OpenFile, Plexo,
 }
 
 pub enum ExtEv {
@@ -253,6 +255,9 @@ pub enum Ev {
     /// A large download that may be split over several connections.
     DlTry(engine::DlAsk),
     DlPlans,
+    /// A message from the Plexo page in this tab, and a clicked magnet link.
+    Plexo(u64, String),
+    Magnet(String),
     /// The zoom of a page changed without Madify's buttons.
     Zoomed(u64),
     DlTick,
@@ -277,6 +282,8 @@ pub enum Ev {
     CertAllow(String),
     /// Block ads on this site, or stop doing so.
     BlockSite(String),
+    /// The same with the choice of a blocker: 0 = none, 1 = Brave's, 2 = Madify's own.
+    Shield(String, u8),
     /// The engine has taken over the changed rules.
     BlockReady,
     /// Import bookmarks from another browser's file.
@@ -376,6 +383,7 @@ pub enum Modal {
     ExtMenu,
     TranslateMenu,
     MediaMenu,
+    ShieldMenu,
     /// Right-click menu of one extension icon on the toolbar.
     ExtOne(usize),
     AskExt(String, crate::crx::Info),
@@ -406,7 +414,7 @@ pub const SEEK_ID: i32 = 2;
 enum Hit {
     Tab(u64), TabClose(u64), TabAudio(u64), NewTab, Side, Back, Forward, Reload, Home, Star, Reader, Translate, Media, Menu, Omni, Tool(u8),
     Mark(usize), Folder(usize), MoreMarks(usize), Wall, Row(usize), RowDel(usize), ClearHistory, AddMark, Seek, SeekClear, Bar,
-    Close, Max, Min, Meter, Burn, Shield, Nav(usize), Set(u8, u8), Group(u8),
+    Close, Max, Min, Meter, Burn, Shield, Guard, Nav(usize), Set(u8, u8), Group(u8),
     Downloads, PickDns, TrustCert, Upgrade, NoNews, Dl(usize, u8), Ext(usize, u8), Intro(u8), Login, Logout,
 }
 
@@ -499,6 +507,7 @@ impl Tab {
         match self.page.info() {
             Some((Page::Home, ..)) => "",
             Some(p) => p.1,
+            None if engine::is_plexo(&self.url) => plexo_page::NAME,
             None if self.url == "about:blank" => "",
             None if !self.blank.is_empty() && self.url.starts_with(&self.blank) => "",
             None => &self.url,
@@ -736,6 +745,11 @@ pub struct App {
     split_rx: std::sync::mpsc::Receiver<SplitReply>,
     /// Downloads whose server has been asked, by number.
     splits: Vec<(usize, engine::DlAsk)>,
+    /// Links typed on the Plexo page whose server has not answered yet: number, tab, address, and whether the download
+    /// may be listed on disk.
+    adds: Vec<(usize, u64, String, bool)>,
+    /// A torrent that waits for the user's consent on the Plexo page.
+    seed: Option<(String, crate::media::torrent::Seed)>,
 }
 
 pub fn post(ev: Ev) {
@@ -795,7 +809,7 @@ impl App {
         set.engine = set.engine.min(ENGINES.len() - 1);
         engine::ADBLOCK.set(set.adblock);
         engine::set_certs(&set.certs);
-        crate::blocker::set_scope(set.block_at, &set.block_sites);
+        crate::blocker::set_scope(set.block_at, &set.block_sites, &set.classic_sites);
         let (home, on) = (dir.clone(), set.adblock);
         let blocker = Some(std::thread::spawn(move || {
             // First, because the package leaves requests to it once it is there.
@@ -807,6 +821,7 @@ impl App {
         engine::STILL.set(set.no_autoplay);
         engine::ASK.set(set.ask_dl);
         engine::SPLIT.set(set.split_dl);
+        crate::media::plexo::setup(set.plexo_streams, &set.plexo_off);
         let marks = load(&dir, "bookmark.json").unwrap_or_else(|| {
             [("Google", "https://www.google.com/"), ("YouTube", "https://www.youtube.com/"), ("Gmail", "https://mail.google.com/")]
                 .map(|(t, u)| Bookmark { url: u.into(), title: t.into(), ..Default::default() })
@@ -944,6 +959,8 @@ impl App {
             split_tx,
             split_rx,
             splits: Vec::new(),
+            adds: Vec::new(),
+            seed: None,
         };
         lang::set(app.set.lang);
         keys::set(&app.set.keys);
@@ -1050,6 +1067,33 @@ impl App {
         let limit = if self.set.mem_limit == 0 { 800 } else { self.set.mem_limit };
         (self.mem_total() as f32 / limit as f32).clamp(0.0, 1.0)
     }
+    /// The page in front is one of a website, so an ad blocker can be chosen for it.
+    fn guardable(&self) -> bool {
+        let t = &self.tabs[self.active];
+        t.page == Page::Web && t.url.starts_with("http") && !engine::is_plexo(&t.url) && store::site_of(&t.url).is_some()
+    }
+    /// Which ad blocker works on this page: 0 = none, 1 = Brave's, 2 = Madify's own.
+    fn shield(&self, url: &str) -> u8 {
+        match self.set.adblock && crate::blocker::on_page(url) {
+            false => 0,
+            true => 1 + store::on_site(&self.set.classic_sites, url) as u8,
+        }
+    }
+    fn set_shield(&mut self, url: &str, to: u8) {
+        let Some(d) = store::site_of(url) else { return };
+        if to != 0 {
+            self.set.adblock = true;
+            self.set.classic_sites.retain(|s| !store::on_site(std::slice::from_ref(s), url));
+            if to == 2 {
+                self.set.classic_sites.push(d);
+            }
+        }
+        if (to != 0) != crate::blocker::on_page(url) {
+            self.block_site(url);
+        } else {
+            self.reblocked(url);
+        }
+    }
     /// Turn the ad blocker off for this site, or on again.
     fn block_site(&mut self, url: &str) {
         let Some(d) = store::site_of(url) else { return };
@@ -1066,6 +1110,9 @@ impl App {
         if self.set.block_at == 1 && self.set.block_sites.is_empty() {
             self.set.block_at = 0;
         }
+        self.reblocked(url);
+    }
+    fn reblocked(&mut self, url: &str) {
         self.save_settings();
         // The rules are replaced in the background; a page reloaded before that would still get the old ones.
         self.reblock = (self.cur().url == url).then(|| self.cur().id);
@@ -1271,6 +1318,7 @@ impl App {
     // ---- tabs ----
 
     fn add_tab(&mut self, url: &str, title: &str) -> usize {
+        let url = plexo_page::real(url);
         let internal = url.starts_with("madify://");
         let id = self.next_id;
         self.next_id += 1;
@@ -1445,7 +1493,7 @@ impl App {
     fn ask_update(&mut self) {
         let due = self.asked.is_none_or(|t| t.elapsed() > Duration::from_secs(6 * 3600));
         // The Store version is updated by the Microsoft Store.
-        if self.private || !self.set.updates || !due || self.fetching || crate::store::package().is_some() {
+        if self.private || !self.set.updates || !due || self.fetching || crate::store::package().is_some() || !crate::patched::possible() {
             return;
         }
         self.asked = Some(Instant::now());
@@ -1461,9 +1509,8 @@ impl App {
             return;
         }
         self.fetching = true;
-        let dir = std::env::temp_dir().join("Madify-Update");
         self.update_job(move || {
-            Some(match update::fetch(&n, &dir) {
+            Some(match crate::patched::build(&n.version) {
                 Ok(f) => update::Msg::Ready(f),
                 Err(e) => update::Msg::Failed(e),
             })
@@ -1562,6 +1609,7 @@ impl App {
     }
 
     fn navigate(&mut self, url: &str) {
+        let url = plexo_page::real(url);
         self.typed = false;
         self.hide_suggest();
         self.scroll = 0;
@@ -1834,7 +1882,7 @@ impl App {
 
     fn visit(&mut self, i: usize) {
         let t = &self.tabs[i];
-        if self.private || t.burn.is_some() || !t.url.starts_with("http") {
+        if self.private || t.burn.is_some() || !t.url.starts_with("http") || engine::is_plexo(&t.url) {
             return;
         }
         if self.history.last().is_some_and(|v| v.url == t.url) {
@@ -2429,6 +2477,7 @@ impl App {
                 self.navigate(&url);
             }
             Ev::BlockSite(url) => self.block_site(&url),
+            Ev::Shield(url, to) => self.set_shield(&url, to),
             Ev::BlockReady => self.blocker_ready(),
             Ev::Import(f) => self.import(&f),
             Ev::ImportFile => self.modals.push(Modal::ImportFile),
@@ -2512,6 +2561,7 @@ impl App {
                 // The usual folder is kept as "none chosen", so that it follows Windows when Downloads moves.
                 self.set.downloads = if path == crate::media::default_dir() { String::new() } else { path.display().to_string() };
                 self.save_settings();
+                self.plexo_all();
                 if let Some(v) = self.tabs.iter().find_map(|t| t.view.as_ref()) {
                     v.download_dir(&self.set.downloads); // applies to every tab
                 }
@@ -2747,6 +2797,8 @@ impl App {
                 self.dl_new(id, op);
                 self.dl_landed(id);
             }
+            Ev::Plexo(id, msg) => self.plexo_msg(id, &msg),
+            Ev::Magnet(link) => self.plexo_offer(link.clone(), crate::media::torrent::Seed::Magnet(link)),
             Ev::DlTry(a) => self.dl_try(a),
             Ev::DlPlans => self.dl_plans(),
             Ev::SideTick => {
@@ -3088,6 +3140,7 @@ impl App {
             Cmd::Bookmarks => self.open_page(Page::Bookmarks),
             Cmd::Settings => self.open_page(Page::Settings),
             Cmd::Memory => self.open_page(Page::Memory),
+            Cmd::Plexo => self.plexo_open(),
             Cmd::Downloads => self.open_page(Page::Downloads),
             Cmd::Extensions => self.open_page(Page::Extensions),
             Cmd::SideTabs => {
@@ -3775,7 +3828,7 @@ impl App {
             },
             (2, Some(Hit::Row(i) | Hit::RowDel(i))) => self.modals.push(Modal::RowMenu(i)),
             (2, Some(Hit::Ext(i, ext::OPEN))) => self.modals.push(Modal::ExtOne(i)),
-            (2, Some(Hit::Side | Hit::Back | Hit::Forward | Hit::Reload | Hit::Home | Hit::Star | Hit::Translate | Hit::Media | Hit::Menu | Hit::Meter | Hit::Tool(_) | Hit::Ext(0, ext::PUZZLE))) => self.modals.push(Modal::ToolMenu),
+            (2, Some(Hit::Side | Hit::Back | Hit::Forward | Hit::Reload | Hit::Home | Hit::Star | Hit::Translate | Hit::Media | Hit::Guard | Hit::Menu | Hit::Meter | Hit::Tool(_) | Hit::Ext(0, ext::PUZZLE))) => self.modals.push(Modal::ToolMenu),
             (2, None) if (self.tool_y()..self.base_h()).contains(&y) && !self.bar_hidden() => self.modals.push(Modal::ToolMenu),
             (2, None) if y >= self.content.top && self.cur().page == Page::Home => self.modals.push(Modal::HomeMenu),
             _ => {}
@@ -3842,6 +3895,8 @@ impl App {
             },
             Hit::Meter => self.modals.push(Modal::Meter),
             Hit::Burn => self.command(Cmd::Burn),
+            Hit::Guard if self.guardable() => self.modals.push(Modal::ShieldMenu),
+            Hit::Guard => self.handle(Ev::Section(ui::PRIVACY)),
             Hit::Shield => self.handle(Ev::Section(ui::PRIVACY)),
             Hit::Nav(i) => {
                 self.section = i;

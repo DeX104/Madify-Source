@@ -335,6 +335,28 @@ fn devtools(web: &ICoreWebView2, session: &str, method: &str, args: serde_json::
 const RUN: &str = "madifyJalan";
 const READY: &str = "https://madify.invalid/siap";
 
+/// Address of the Plexo page in the engine. No such site exists: the files come from this program.
+pub const PLEXO: &str = "https://plexo.madify.invalid/";
+
+/// Whether the engine shows the Plexo page here.
+pub fn is_plexo(url: &str) -> bool {
+    url.starts_with(PLEXO)
+}
+
+fn is_magnet(url: &str) -> bool {
+    url.get(..7).is_some_and(|s| s.eq_ignore_ascii_case("magnet:"))
+}
+
+/// Type and content of one of its files.
+fn plexo_file(url: &str) -> Option<(&'static str, &'static [u8])> {
+    Some(match url.strip_prefix(PLEXO)?.split(['?', '#']).next()? {
+        "" => ("text/html; charset=utf-8", include_bytes!("../assets/plexo/plexo.html")),
+        "manrope.woff2" => ("font/woff2", include_bytes!("../assets/plexo/manrope.woff2")),
+        "robotomono.woff2" => ("font/woff2", include_bytes!("../assets/plexo/robotomono.woff2")),
+        _ => return None,
+    })
+}
+
 fn bind_scripts(web: &ICoreWebView2, session: &str, names: &[String]) {
     for n in names {
         devtools(web, session, "Runtime.addBinding", serde_json::json!({ "name": RUN, "executionContextName": n }), |_| ());
@@ -620,7 +642,7 @@ fn tally(web: &ICoreWebView2) {
     let private = web.cast::<ICoreWebView2_13>().and_then(|w| unsafe { w.Profile() }).is_ok_and(|p| flag(|b| unsafe { p.IsInPrivateModeEnabled(b) }));
     let page = read(|p| unsafe { web.Source(p) });
     // Brave's part is counted one by one as well.
-    if !guarded(&page) || private || crate::brave::ready() {
+    if !guarded(&page) || private || crate::blocker::by_brave(&page) {
         return;
     }
     let js = "performance.getEntriesByType('resource').map(e=>e.name.split('/')[2]||'').filter(h=>h&&h!==location.host).join(' ')";
@@ -739,6 +761,14 @@ impl View {
                         }
                         trusted.set(ours.replace(false) || kind != COREWEBVIEW2_NAVIGATION_KIND_NEW_DOCUMENT);
                     }
+                    // Without a torrent program in Windows, WebView2 raises no event for launching one.
+                    let to: String = read(|p| a.Uri(p));
+                    if id < SIDE_ID && is_magnet(&to) {
+                        if flag(|p| a.IsUserInitiated(p)) {
+                            post(Ev::Magnet(to));
+                        }
+                        return a.SetCancel(true);
+                    }
                     // A page that sends the tab to an ad: the tab stays where it is.
                     if ADBLOCK.get() && !trusted.get() && id < SIDE_ID && guarded(&read(|p| w.Source(p))) {
                         let (to, from, asked) = (read(|p| a.Uri(p)), read(|p| w.Source(p)), flag(|p| a.IsUserInitiated(p)));
@@ -750,7 +780,7 @@ impl View {
                     }
                     if id < SIDE_ID {
                         let to = read(|p| a.Uri(p));
-                        let js = guarded(&to).then(|| crate::brave::page_script(&to)).flatten();
+                        let js = (guarded(&to) && crate::blocker::by_brave(&to)).then(|| crate::brave::page_script(&to)).flatten();
                         swap_script(&w, &brave, js, || {});
                     }
                     post(Ev::Loading(id));
@@ -896,7 +926,11 @@ impl View {
                         return Ok(());
                     }
                     a.SetHandled(true)?;
-                    let u = read(|p| a.Uri(p));
+                    let u: String = read(|p| a.Uri(p));
+                    if id < SIDE_ID && is_magnet(&u) {
+                        post(Ev::Magnet(u));
+                        return Ok(());
+                    }
                     let back = id < SIDE_ID && behind.get().is_some_and(|t| t.elapsed().as_secs() < 5);
                     post(if back { Ev::OpenBack(id, u.into()) } else { Ev::OpenTab(id, u) });
                     Ok(())
@@ -1053,6 +1087,7 @@ impl View {
                 watch(PCWSTR(HSTRING::from(p.replace('#', &"?".repeat(32))).as_ptr()), COREWEBVIEW2_WEB_RESOURCE_CONTEXT_SCRIPT)?;
             }
             if id < SIDE_ID {
+                watch(windows::core::w!("https://plexo.madify.invalid/*"), COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL)?;
                 // For the media menu: what `<video>` and `<audio>` load, and playlists loaded by scripts.
                 watch(windows::core::w!("*"), COREWEBVIEW2_WEB_RESOURCE_CONTEXT_MEDIA)?;
                 watch(windows::core::w!("*.m3u8*"), COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL)?;
@@ -1094,14 +1129,25 @@ impl View {
                         return Ok(());
                     }
                     let url = read(|p| req.Uri(p));
+                    if id < SIDE_ID && is_plexo(&url) {
+                        // No other site may put this page in a frame, and it loads nothing from elsewhere.
+                        let heads = "Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+                        let (code, mime, body) = plexo_file(&url).map_or((404, "text/plain", &b""[..]), |f| (200, f.0, f.1));
+                        let body = windows::Win32::UI::Shell::SHCreateMemStream(Some(body));
+                        let r = env.CreateWebResourceResponse(body.as_ref(), code, windows::core::w!("OK"), &HSTRING::from(format!("Content-Type: {mime}\r\n{heads}")))?;
+                        return a.SetResponse(&r);
+                    }
                     let page = w.as_ref().map(|w| read(|p| w.Source(p))).unwrap_or_default();
                     let script = ctx == COREWEBVIEW2_WEB_RESOURCE_CONTEXT_SCRIPT;
                     let kind = BRAVE_KINDS.iter().find(|k| k.0 == ctx && id < SIDE_ID).map(|k| k.1);
                     // Brave's filters may have an exception or a replacement for these.
-                    let ours = kind.is_none() || !crate::brave::ready();
+                    let brave = crate::blocker::by_brave(&page);
+                    let ours = kind.is_none() || !brave;
+                    // The package leaves the frames of a page to Brave, also on sites where Brave is not used.
+                    let alone = private || !brave && crate::brave::ready();
                     if guarded(&page)
                         && ctx != COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT
-                        && (ours && (is_blocked(&url) || private && crate::blocker::is_ad_request(&url, &page)) || script && is_ad_script(&url, &page))
+                        && (ours && (is_blocked(&url) || alone && crate::blocker::is_ad_request(&url, &page)) || script && is_ad_script(&url, &page))
                     {
                         let r = env.CreateWebResourceResponse(
                             None,
@@ -1116,7 +1162,7 @@ impl View {
                         BLOCK_COUNT.set(BLOCK_COUNT.get() + 1);
                         return Ok(());
                     }
-                    if let (true, Some(kind)) = (guarded(&page), kind) {
+                    if let (true, Some(kind)) = (brave && guarded(&page), kind) {
                         let r = match crate::brave::check(&url, &page, kind) {
                             crate::brave::Verdict::Allow => None,
                             crate::brave::Verdict::Block => Some(env.CreateWebResourceResponse(None, 403, windows::core::w!("Blocked"), &HSTRING::new())?),
@@ -1177,7 +1223,9 @@ impl View {
                     &WebMessageReceivedEventHandler::create(Box::new(move |w, a| {
                         let Some(a) = a else { return Ok(()) };
                         let msg = read(|p| a.WebMessageAsJson(p));
-                        if msg.contains("\"__madify_add\"") {
+                        if is_plexo(&read(|p| a.Source(p))) {
+                            post(Ev::Plexo(id, msg));
+                        } else if msg.contains("\"__madify_add\"") {
                             // The id comes from the tab's address, not from the message: only store pages are
                             // listened to.
                             let at = w.map(|w| read(|p| w.Source(p))).unwrap_or_default();
@@ -1190,6 +1238,23 @@ impl View {
                             pressed.set(msg.contains('1').then(std::time::Instant::now));
                         } else {
                             save_asked(&msg, &saving);
+                        }
+                        Ok(())
+                    })),
+                    t,
+                )?;
+            }
+            if let (Ok(w18), true) = (web.cast::<ICoreWebView2_18>(), id < SIDE_ID) {
+                w18.add_LaunchingExternalUriScheme(
+                    &LaunchingExternalUriSchemeEventHandler::create(Box::new(move |_, a| {
+                        let Some(a) = a else { return Ok(()) };
+                        let to: String = read(|p| a.Uri(p));
+                        if is_magnet(&to) {
+                            a.SetCancel(true)?;
+                            // It only starts once the user says so on the Plexo page.
+                            if flag(|p| a.IsUserInitiated(p)) {
+                                post(Ev::Magnet(to));
+                            }
                         }
                         Ok(())
                     })),

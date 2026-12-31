@@ -81,8 +81,9 @@ impl App {
         if self.set.adblock {
             crate::brave::start(&self.dir);
         }
-        crate::blocker::set_scope(self.set.block_at, &self.set.block_sites);
-        let mut fresh = crate::blocker::refit();
+        crate::blocker::set_scope(self.set.block_at, &self.set.block_sites, &self.set.classic_sites);
+        // The package is shared with the normal windows and does not run in a private one.
+        let mut fresh = !self.private && crate::blocker::refit();
         let wait = fresh && self.tabs.iter().any(|t| t.view.is_some());
         for v in self.tabs.iter().filter_map(|t| t.view.as_ref()) {
             v.clean_script();

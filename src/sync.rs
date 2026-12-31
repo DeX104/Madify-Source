@@ -200,6 +200,7 @@ impl App {
         set.engine = set.engine.min(ENGINES.len() - 1);
         engine::ASK.set(set.ask_dl);
         engine::SPLIT.set(set.split_dl);
+        crate::media::plexo::setup(set.plexo_streams, &set.plexo_off);
         lang::set(set.lang);
         keys::set(&set.keys);
         self.turn_around();

@@ -38,7 +38,10 @@ cargo build --release -p madify
 | `src/` | The browser: window, tabs, UI drawing, settings, home page, extensions |
 | `src/engine.rs` | WebView2 integration (the Chromium web engine) |
 | `src/brave.rs`, `src/blocker.rs` | Ad blocker: Brave's engine and lists, and the built-in package used until they are loaded |
-| `src/plexo.rs` | Large downloads over several networks at once |
+| `src/plexo.rs`, `src/networks.rs` | Large downloads over several networks at once, and what those networks are |
+| `src/patched.rs` | Updates: merges a new release with the changes of this copy and builds it here; needs Git and Rust |
+| `src/torrent.rs` | Torrents over the same networks |
+| `src/plexo_page.rs`, `assets/plexo` | The Plexo page, `madify://plexo` |
 | `src/crx.rs`, `src/ext.rs` | Chrome Web Store extensions (CRX3 download and management) |
 | `src/passwords.rs` | Import of passwords from a CSV file into the profile's own encrypted store |
 | `src/translate.rs` | Page translator and quick translate, contributed by [PhamTriHien](https://github.com/PhamTriHien) |

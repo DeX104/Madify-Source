@@ -12,9 +12,12 @@ members = ["setup"]
 # The ad block engine of the Brave browser. Without "single-thread", so that the lists can be loaded in the background.
 adblock = { version = "0.14", default-features = false, features = ["embedded-domain-resolver", "full-regex-handling"] }
 base64 = "0.22"
+# Torrents, for the Plexo page.
+librqbit = "9.1"
 schannel = "0.1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+tokio = { version = "1", features = ["io-util", "net", "rt-multi-thread", "time"] }
 webview2-com = "0.39"
 windows = { version = "0.62", features = [
     "Data_Xml_Dom",
@@ -29,6 +32,8 @@ windows = { version = "0.62", features = [
     "Win32_Globalization",
     "Win32_NetworkManagement_IpHelper",
     "Win32_NetworkManagement_Ndis",
+    "Win32_NetworkManagement_WiFi",
+    "Win32_Networking_NetworkListManager",
     "Win32_Networking_WinHttp",
     "Win32_Networking_WinSock",
     "Win32_Security",

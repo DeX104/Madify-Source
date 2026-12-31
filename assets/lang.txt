@@ -574,6 +574,15 @@ Situs dengan sertifikat bermasalah|Sites with a certificate problem|Sitios con u
 Kamu mengizinkannya, tetapi orang lain di jaringan bisa mengintip isinya|You allowed these, but others on the network could see what you do there|Los permitiste, pero otras personas en la red podrían ver su contenido|你已允许访问，但网络上的其他人可能看到内容|سمحت بها، لكن قد يرى آخرون على الشبكة محتواها|Bạn đã cho phép, nhưng người khác trong mạng có thể xem nội dung|Вы их разрешили, но другие люди в сети могут видеть содержимое|Você permitiu, mas outras pessoas na rede podem espiar o conteúdo
 Situs web Madify|Madify website|Sitio web de Madify|Madify 网站|موقع Madify|Trang web Madify|Сайт Madify|Site do Madify
 Tetap buka|Open anyway|Abrir de todos modos|仍然打开|فتح على أي حال|Vẫn mở|Всё равно открыть|Abrir mesmo assim
+Plexo|Plexo|Plexo|Plexo|Plexo|Plexo|Plexo|Plexo
+Jaringan, tautan, dan torrent di satu halaman|Networks, links, and torrents on one page|Redes, enlaces y torrents en una página|网络、链接和种子集中在一个页面|الشبكات والروابط والتورنت في صفحة واحدة|Mạng, liên kết và torrent trên một trang|Сети, ссылки и торренты на одной странице|Redes, links e torrents em uma página
+Torrent ini tidak bisa dibaca|This torrent cannot be read|No se puede leer este torrent|无法读取此种子|تعذرت قراءة هذا التورنت|Không đọc được torrent này|Не удалось прочитать этот торрент|Não foi possível ler este torrent
+Torrent berhenti karena galat|The torrent stopped because of an error|El torrent se detuvo por un error|种子因错误而停止|توقف التورنت بسبب خطأ|Torrent đã dừng do lỗi|Торрент остановлен из-за ошибки|O torrent parou por causa de um erro
+Menyiapkan…|Preparing…|Preparando…|正在准备…|جارٍ التحضير…|Đang chuẩn bị…|Подготовка…|Preparando…
+Patch kita sedang digabungkan, bisa beberapa menit|Adding our patch, this can take a few minutes|Añadiendo nuestro parche, puede tardar unos minutos|正在合并我们的补丁，可能需要几分钟|جارٍ دمج تعديلاتنا، قد يستغرق ذلك بضع دقائق|Đang ghép bản vá của chúng ta, có thể mất vài phút|Добавляем наш патч, это может занять несколько минут|Adicionando nosso patch, pode levar alguns minutos
+Mati untuk situs ini|Off for this website|Desactivado para este sitio|对此网站关闭|متوقف لهذا الموقع|Tắt cho trang web này|Отключено для этого сайта|Desligado para este site
+Nyala (pemblokir Brave)|On (Brave ad blocker)|Activado (bloqueador de Brave)|开启（Brave 广告拦截器）|يعمل (مانع إعلانات Brave)|Bật (trình chặn quảng cáo Brave)|Включено (блокировщик Brave)|Ligado (bloqueador do Brave)
+Nyala (pemblokir Madify)|On (Madify ad blocker)|Activado (bloqueador de Madify)|开启（Madify 广告拦截器）|يعمل (مانع إعلانات Madify)|Bật (trình chặn quảng cáo Madify)|Включено (блокировщик Madify)|Ligado (bloqueador do Madify)
 Blokir iklan di situs ini|Block ads on this site|Bloquear anuncios en este sitio|在此网站拦截广告|حظر الإعلانات في هذا الموقع|Chặn quảng cáo trên trang này|Блокировать рекламу на этом сайте|Bloquear anúncios neste site
 Tab baru di grup ini|New tab in this group|Nueva pestaña en este grupo|在此分组中新建标签页|علامة تبويب جديدة في هذه المجموعة|Thẻ mới trong nhóm này|Новая вкладка в этой группе|Nova aba neste grupo
 Bubarkan grup|Ungroup tabs|Desagrupar pestañas|取消分组|فك المجموعة|Bỏ nhóm thẻ|Разгруппировать вкладки|Desfazer o grupo

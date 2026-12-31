@@ -16,6 +16,7 @@ mod lang;
 mod media;
 mod note;
 mod passwords;
+mod patched;
 mod pip;
 mod scene;
 mod shell;

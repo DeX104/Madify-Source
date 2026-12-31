@@ -346,7 +346,7 @@ impl App {
         let mut v: Vec<usize> = [LINK, HISTORY, MARKS, LOADS].into_iter().filter(|i| self.tool(*i)).collect();
         if w < self.b(760) {
             let meter = if self.tool(METER) { self.b(108) } else { 0 };
-            let free = w - self.omni_x() - self.b(44 + 10 + 200) - meter - self.dl_pill_w(w) - self.ext_w();
+            let free = w - self.omni_x() - self.b(81 + 10 + 200) - meter - self.dl_pill_w(w) - self.ext_w();
             let n = (free.max(0) / self.b(37)) as usize;
             v.drain(..v.len().saturating_sub(n)); // the last ones are used the most
         }
@@ -357,9 +357,9 @@ impl App {
         let left = [FORWARD, RELOAD, HOME].into_iter().filter(|i| self.tool(*i)).count() as i32;
         self.b(55 + 37 * (left + self.set.side_tabs as i32))
     }
-    /// Width of the toolbar's right end: menu, additional buttons, and memory meter.
+    /// Width of the toolbar's right end: menu, ad blocker, additional buttons, and memory meter.
     fn tail_w(&self, w: i32) -> i32 {
-        self.b(44) + self.extra_tools(w).len() as i32 * self.b(37) + if self.tool(METER) { self.b(108) } else { 0 }
+        self.b(81) + self.extra_tools(w).len() as i32 * self.b(37) + if self.tool(METER) { self.b(108) } else { 0 }
     }
     /// Whether the address bar shows the media button.
     fn has_media(&self) -> bool {
@@ -766,13 +766,13 @@ impl App {
             c.logo(r.left + s(16), r.top + s(11), s(32));
             let close = rect(r.right - s(42), r.top + s(11), s(32), s(32));
             self.button(&c, close, "\u{E8BB}", Hit::NoNews, true, Some(k.dim));
-            let label = if self.fetching { "Mengunduh…" } else { "Perbarui" };
+            let label = if self.fetching { "Menyiapkan…" } else { "Perbarui" };
             let bw = c.text_width(tr(label), &self.fonts.semi) + s(62);
             let b = rect(close.left - s(8) - bw, r.top + s(9), bw, s(36));
             self.pill(&c, b, "\u{E896}", label, Hit::Upgrade, !self.fetching);
             let l = r.left + s(62);
             c.text(&trf("Madify {} sudah tersedia", &[&v]), &RECT { left: l, top: r.top + s(8), right: b.left - s(10), bottom: r.top + s(29) }, &self.fonts.bold, k.text, LEFT);
-            let sub = tr("Madify dibuka ulang setelah diperbarui, tab kamu tetap ada");
+            let sub = if self.fetching { tr("Patch kita sedang digabungkan, bisa beberapa menit") } else { tr("Madify dibuka ulang setelah diperbarui, tab kamu tetap ada") };
             c.text(sub, &RECT { left: l, top: r.top + s(28), right: b.left - s(10), bottom: r.top + s(47) }, &self.fonts.small, k.dim, LEFT);
         }
 
@@ -938,8 +938,10 @@ impl App {
             self.paint_meter(&c, rect(w - tail, y + s(1), s(98), s(32)));
         }
         for (n, i) in self.extra_tools(w).into_iter().rev().enumerate() {
-            self.button(&c, rect(w - s(44) - s(37) * (n as i32 + 1), y, s(34), s(34)), if i == LINK && self.copied { "\u{E73E}" } else { TOOLS[i].0 }, Hit::Tool(i as u8), true, None);
+            self.button(&c, rect(w - s(44) - s(37) * (n as i32 + 2), y, s(34), s(34)), if i == LINK && self.copied { "\u{E73E}" } else { TOOLS[i].0 }, Hit::Tool(i as u8), true, None);
         }
+        let guard = if self.guardable() { self.shield(&url) } else { 0 };
+        self.button(&c, rect(w - s(81), y, s(34), s(34)), "\u{EA18}", Hit::Guard, true, Some([k.dim, 0xfb542b, ac][guard as usize]));
         self.button(&c, rect(w - s(44), y, s(34), s(34)), "\u{E712}", Hit::Menu, true, None);
 
         let w = full_w;
@@ -1670,6 +1672,7 @@ impl App {
                 self.set_button(c, f, "Folder unduhan", &to, "Ganti", 14, false);
                 self.set_toggle(c, f, "Tanya lokasi setiap mengunduh", "Pilih folder dan nama berkas sebelum unduhan dimulai", 13);
                 self.set_toggle(c, f, "Gabungkan jaringan saat mengunduh", "Berkas besar diambil lewat semua koneksi internet sekaligus, misalnya Wi-Fi dan kabel", 21);
+                self.set_button(c, f, "Plexo", "Jaringan, tautan, dan torrent di satu halaman", "Buka", 22, false);
             }
             PRIVACY => {
                 let n = engine::BLOCK_COUNT.get();
@@ -2330,6 +2333,7 @@ impl App {
                     self.open_name(SEARCH_NEW, "");
                 }
                 14 => self.modals.push(Modal::DownloadDir),
+                22 => self.command(Cmd::Plexo),
                 10 => self.modals.push(Modal::ExportMarks),
                 18 => self.walls_all = !self.walls_all,
                 19 => self.modals.push(Modal::PickImage),
@@ -2514,6 +2518,7 @@ impl App {
                         slim("\u{E710}", "Tab baru", Cmd::NewTab),
                         slim("\u{E727}", "Jendela privat", Cmd::Private),
                         slim("\u{ECAD}", "Tab Bara", Cmd::Burn),
+                        slim("\u{E968}", "Plexo", Cmd::Plexo),
                         slim("\u{E7A7}", "Buka lagi tab tertutup", Cmd::Reopen),
                         sep(),
                         step("\u{E738}", "", Cmd::ZoomOut),
@@ -2875,6 +2880,16 @@ impl App {
                     v.push(cmd("\u{E896}", "Buka daftar unduhan", "Ctrl+J", Cmd::Downloads));
                     let at = if self.has_media() { Hit::Media } else { Hit::Menu };
                     self.open_menu(v, 380, 16, Some(at));
+                }
+                Modal::ShieldMenu => {
+                    let t = &self.tabs[self.active];
+                    let (url, now) = (t.url.clone(), self.shield(&t.url));
+                    // Ember tabs must not leave site names in the settings.
+                    let free = t.burn.is_none();
+                    let v = ["Mati untuk situs ini", "Nyala (pemblokir Brave)", "Nyala (pemblokir Madify)"].into_iter().zip(0u8..)
+                        .map(|(text, n)| Item { look: if free { Look::Row } else { Look::Off }, on: n == now, ..item("", text, "", free.then(|| Ev::Shield(url.clone(), n))) })
+                        .collect();
+                    self.open_menu(v, 260, 17, Some(Hit::Guard));
                 }
                 Modal::ExtOne(i) => {
                     if let Some((id, name, on, pinned)) = self.ext_at(i) {

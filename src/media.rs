@@ -14,8 +14,12 @@ use windows::Win32::Networking::WinHttp::*;
 use windows::Win32::System::Com::CoTaskMemFree;
 use windows::Win32::UI::Shell::{FOLDERID_Downloads, SHGetKnownFolderPath, KF_FLAG_DEFAULT};
 
+#[path = "networks.rs"]
+pub mod networks;
 #[path = "plexo.rs"]
 pub mod plexo;
+#[path = "torrent.rs"]
+pub mod torrent;
 
 pub const RUN: u8 = 0;
 pub const PAUSED: u8 = 1;
@@ -115,6 +119,8 @@ pub struct Job {
     pub paused: AtomicBool,
     pub canceled: AtomicBool,
     pub host: String,
+    /// What each network did, for the Plexo page.
+    pub track: Option<Arc<plexo::Track>>,
     path: Mutex<PathBuf>,
     /// Unfinished files, removed when the download ends for any reason.
     parts: Mutex<Vec<PathBuf>>,
@@ -162,8 +168,12 @@ impl Job {
 /// Downloads whose threads are still working.
 static RUNNING: Mutex<Vec<Arc<Job>>> = Mutex::new(Vec::new());
 
+/// Madify is closing, so unfinished torrents stay on disk; see `torrent.rs`.
+static CLOSING: AtomicBool = AtomicBool::new(false);
+
 /// Madify is closing: stop every download and remove the unfinished files.
 pub fn abandon_all() {
+    CLOSING.store(true, Relaxed);
     let jobs = RUNNING.lock().map(|r| r.clone()).unwrap_or_default();
     jobs.iter().for_each(|j| j.cancel());
     let end = Instant::now() + Duration::from_secs(1);
@@ -1153,11 +1163,11 @@ pub fn suggested_path(item: &MediaItem, dir: &str) -> PathBuf {
 /// Starts a download into `dir`, or into the usual folder when that one is not usable.
 pub fn start_download(item: MediaItem, cookie: String, dir: &str) -> Arc<Job> {
     let (stem, ext, host) = (stem_of(&item), item.ext.clone(), crate::store::host_of(&item.url).to_string());
-    launch(target_dir(dir), stem, ext, host, item.size.max(0), move |file, job| work(&item, &cookie, file, job))
+    launch(target_dir(dir), stem, ext, host, item.size.max(0), None, move |file, job| work(&item, &cookie, file, job))
 }
 
 /// Runs `work` on a thread of its own. It gets the temporary file, and returns the finished one and its extension.
-fn launch(dir: PathBuf, stem: String, ext: String, host: String, total: i64, work: impl FnOnce(File, &Job) -> Fallible<(PathBuf, String)> + Send + 'static) -> Arc<Job> {
+fn launch(dir: PathBuf, stem: String, ext: String, host: String, total: i64, track: Option<Arc<plexo::Track>>, work: impl FnOnce(File, &Job) -> Fallible<(PathBuf, String)> + Send + 'static) -> Arc<Job> {
     let claimed = claim(&dir, &stem, &ext);
     let job = Arc::new(Job {
         got: AtomicI64::new(0),
@@ -1166,6 +1176,7 @@ fn launch(dir: PathBuf, stem: String, ext: String, host: String, total: i64, wor
         paused: AtomicBool::new(false),
         canceled: AtomicBool::new(false),
         host,
+        track,
         path: Mutex::new(claimed.as_ref().map_or_else(|_| numbered(&dir, &stem, 0, &ext), |c| c.0.clone())),
         parts: Mutex::new(claimed.as_ref().map_or_else(|_| Vec::new(), |c| vec![c.1.clone()])),
         why: Mutex::new(""),
@@ -1802,6 +1813,7 @@ mod tests {
             paused: AtomicBool::new(false),
             canceled: AtomicBool::new(false),
             host: String::new(),
+            track: None,
             path: Mutex::default(),
             parts: Mutex::default(),
             why: Mutex::new(""),

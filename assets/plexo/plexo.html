@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Plexo</title>
+<style>
+/* Colors, fonts and layout follow Plexo by Anmol Kapil (https://github.com/anmolkapil/plexo, MIT License). */
+@font-face{font-family:Manrope;font-weight:400 700;src:url(manrope.woff2)}
+@font-face{font-family:"Roboto Mono";font-weight:400 600;src:url(robotomono.woff2)}
+:root{color-scheme:light dark;--bg:#fff;--bg2:#fafafa;--input:#fff;--track:#e4e4e6;--text:#1d1d1f;--dim:#6e6e73;--faint:#737377;--line:#e0e0e2;--line2:#ececee;
+--wifi:#1f8a70;--wifi-bg:#e6f6f2;--wifi-line:#b8e6dc;--wifi-text:#0e6b54;--usb:#d97706;--usb-bg:#fef3c7;--usb-line:#fde68a;--usb-text:#92400e;
+--ethernet:#4f64a5;--ethernet-bg:#edf0f8;--ethernet-line:#cbd3ed;--ethernet-text:#374984;--other:#6b7280;--other-bg:#f3f4f6;--other-line:#e5e7eb;--other-text:#4b5563;
+--rose:#b5525a;--violet:#6c5ac4;--accent:#d97706;--on:#fff;--bad:#dc2626;--ok:#1f8a70}
+@media(prefers-color-scheme:dark){:root{--bg:#1b1e20;--bg2:#202325;--input:#242729;--track:#262a2d;--text:#eae7e2;--dim:#a9adb2;--faint:#8d9196;--line:#2b2f33;--line2:#23262a;
+--wifi:#4ea89a;--wifi-bg:#22312e;--wifi-line:#3a5450;--wifi-text:#7fc9bb;--usb:#d8a44c;--usb-bg:#33291a;--usb-line:#54421f;--usb-text:#e8bb6d;
+--ethernet:#7e93bd;--ethernet-bg:#232a38;--ethernet-line:#3a4660;--ethernet-text:#a7b8db;--other:#8d9196;--other-bg:#26292c;--other-line:#3a3f44;--other-text:#a9adb2;
+--rose:#c97b7b;--violet:#9c8fd6;--accent:#d8a44c;--on:#221806;--bad:#f08a8a;--ok:#4ea89a}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 Manrope,"Segoe UI",sans-serif}
+main{max-width:1000px;margin:0 auto;padding:0 24px 64px}
+header{display:flex;align-items:center;gap:12px;height:64px;border-bottom:1px solid var(--line)}
+h1{font-size:18px;font-weight:600;margin:0;flex:1}
+h2,.label{font:500 11px/1.4 "Roboto Mono",monospace;letter-spacing:.14em;text-transform:uppercase;color:var(--faint);margin:0}
+.head{display:flex;justify-content:space-between;align-items:baseline;gap:12px;border-bottom:1px solid var(--line);padding:28px 0 10px;margin-bottom:14px}
+.mono,.head span{font-family:"Roboto Mono",monospace;font-size:12px;color:var(--dim)}
+.badge{font:500 11px "Roboto Mono",monospace;letter-spacing:.1em;text-transform:uppercase;padding:5px 12px;border-radius:99px;border:1px solid var(--other-line);background:var(--other-bg);color:var(--other-text)}
+.badge.many{border-color:var(--wifi-line);background:var(--wifi-bg);color:var(--wifi-text)}
+.row{display:flex;align-items:center;gap:12px;border:1px solid var(--line);border-radius:10px;padding:0 14px;min-height:46px;margin-top:10px;background:var(--bg2);flex-wrap:wrap}
+.row.field:focus-within{border-color:var(--accent)}
+.grow{flex:1;min-width:0}
+input[type=text]{flex:1;min-width:120px;background:none;border:0;outline:0;color:var(--text);font:14px "Roboto Mono",monospace;padding:12px 0}
+button,select{font:500 13px Manrope,"Segoe UI",sans-serif;color:var(--text);background:var(--input);border:1px solid var(--line);border-radius:8px;padding:7px 13px;cursor:pointer}
+button:hover:not(:disabled){border-color:var(--faint)}
+button:disabled{opacity:.45;cursor:default}
+button.main{background:var(--accent);border-color:var(--accent);color:var(--on);font-weight:600}
+button.bad{color:var(--bad)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+input[type=text]:focus-visible{outline:0}
+.streams button{padding:5px 10px;font-family:"Roboto Mono",monospace;font-size:12px}
+.streams button[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:var(--on)}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:14px}
+.net{--c:var(--other);--b:var(--other-bg);--l:var(--other-line);--t:var(--other-text);border:1px solid var(--l);background:var(--b);border-radius:12px;padding:16px;display:block;cursor:pointer}
+.net.off{opacity:.55}
+.net b{font-weight:600;font-size:15px;overflow-wrap:anywhere}
+.net input{accent-color:var(--c);width:17px;height:17px;margin:0}
+.top{display:flex;align-items:center;gap:10px}.top b{flex:1}
+.tag{font:500 11px "Roboto Mono",monospace;color:var(--t);border:1px solid var(--l);border-radius:5px;padding:2px 7px}
+.net .mono{margin:8px 0;overflow-wrap:anywhere}
+.ping{font:500 15px "Roboto Mono",monospace;color:var(--t)}
+.wifi{--c:var(--wifi);--b:var(--wifi-bg);--l:var(--wifi-line);--t:var(--wifi-text)}
+.usb,.bluetooth,.mobile{--c:var(--usb);--b:var(--usb-bg);--l:var(--usb-line);--t:var(--usb-text)}
+.ethernet{--c:var(--ethernet);--b:var(--ethernet-bg);--l:var(--ethernet-line);--t:var(--ethernet-text)}
+.second{--c:var(--violet)}.third{--c:var(--rose)}
+.note{border-left:3px solid var(--accent);background:var(--bg2);padding:10px 14px;border-radius:0 8px 8px 0;margin-top:12px;color:var(--dim)}
+.steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:14px}
+.step{border:1px solid var(--line);border-radius:12px;padding:16px;background:var(--bg2)}
+.step h3{margin:0 0 6px;font-size:14px;font-weight:600;display:flex;gap:8px;align-items:center}
+.step h3 i{width:9px;height:9px;border-radius:50%;background:var(--track);flex:none}.step h3 i.on{background:var(--ok)}
+.step p,.step ol{margin:0;color:var(--dim);font-size:13px}.step ol{padding-left:18px}
+.radio{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;align-items:center}.radio select{flex:1;min-width:120px}.radio .mono{width:100%}
+.hero{display:grid;grid-template-columns:minmax(220px,1fr) auto minmax(220px,1.3fr);gap:24px;align-items:center;border:1px solid var(--line);border-radius:12px;padding:20px;margin-top:20px;background:var(--bg2)}
+.big{font:600 40px/1.1 "Roboto Mono",monospace;white-space:nowrap}.big small{font-size:14px;font-weight:400;color:var(--dim)}
+.hero svg{width:100%;height:110px;display:block}
+.job{border:1px solid var(--line);border-radius:12px;padding:16px;margin-top:12px;background:var(--bg2)}
+.job .name{font-size:16px;font-weight:600;overflow-wrap:anywhere}
+.ext{font:500 11px "Roboto Mono",monospace;border:1px solid var(--line);border-radius:9px;width:46px;height:46px;display:grid;place-items:center;color:var(--dim);flex:none;overflow:hidden}
+.grid{display:flex;gap:3px;margin:14px 0 4px}.grid i{height:14px;border-radius:3px;border:1px solid var(--c,var(--line));background:linear-gradient(90deg,var(--c,var(--line)) var(--p),var(--track) var(--p));min-width:3px}
+table{width:100%;border-collapse:collapse;margin-top:8px;font:12px "Roboto Mono",monospace}
+th{font-weight:500;letter-spacing:.1em;text-transform:uppercase;color:var(--faint);font-size:10px}
+th,td{text-align:right;padding:7px 0;border-bottom:1px solid var(--line2)}th:first-child,td:first-child{text-align:left}
+td .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--c);margin-right:9px}
+.err{color:var(--bad)}.empty{color:var(--faint);padding:24px 0;text-align:center}
+body.drop main{outline:2px dashed var(--accent);outline-offset:-8px}
+[hidden]{display:none!important}
+@media(max-width:760px){.hero{grid-template-columns:1fr}}
+</style>
+<main>
+<header><h1>Plexo</h1><span class="badge" id="badge"></span></header>
+<section class="hero" id="hero" hidden>
+ <svg id="flow" viewBox="0 0 300 110" aria-hidden="true"></svg>
+ <div><div class="label">Total speed</div><div class="big"><span id="speed">0</span> <small id="unit">MB/s</small></div><div class="mono" id="peak"></div></div>
+ <div><div class="label">Throughput · last 60 s</div><svg id="chart" viewBox="0 0 300 100" preserveAspectRatio="none" aria-hidden="true"></svg></div>
+</section>
+<div class="head"><h2>New download</h2></div>
+<div class="row field" style="margin-top:0"><label class="label" for="link">Link</label>
+ <input type="text" id="link" placeholder="https://  or  magnet:?" autocomplete="off" spellcheck="false">
+ <button id="pick">Open .torrent…</button><button class="main" id="go" disabled>Start</button></div>
+<input type="file" id="file" accept=".torrent" hidden>
+<div class="note" id="pending" hidden><div id="pendname" style="overflow-wrap:anywhere;margin-bottom:8px"></div><button class="main" id="take">Start this torrent</button> <button id="leave">Dismiss</button></div>
+<div class="note" id="msg" role="status" hidden></div>
+<div class="row"><span class="label">To</span><span class="mono grow" id="folder" style="overflow-wrap:anywhere"></span><button id="browse">Browse…</button></div>
+<div class="row streams"><span class="label">Parallel streams</span><span id="streams"></span><span class="grow"></span><span class="mono" id="total"></span></div>
+<div class="row"><label class="grow" for="auto">Also use Plexo for large files downloaded from web pages</label><input type="checkbox" id="auto"></div>
+<div class="head"><h2>Connected networks</h2><span id="count"></span></div>
+<div class="cards" id="nets"></div>
+<div id="hints"></div>
+<div class="head"><h2>Add a connection</h2></div>
+<div class="steps">
+ <div class="step"><h3><i id="s-usb"></i>Phone over USB</h3><ol><li>Connect the phone with its cable and unlock it.</li>
+  <li>Android: Settings › Hotspot &amp; tethering › USB tethering. iPhone: Settings › Personal Hotspot, then Trust this computer.</li>
+  <li>Turn Wi-Fi off on the phone, or it may share your home Wi-Fi instead of its mobile data.</li></ol></div>
+ <div class="step"><h3><i id="s-wifi"></i>Wi-Fi</h3><p id="wifitext"></p><div id="radios"></div></div>
+ <div class="step"><h3><i id="s-eth"></i>Network cable</h3><p>Plug the router into the Ethernet port. Together with a phone it gives two separate internet lines.</p></div>
+</div>
+<div class="head"><h2>Downloads</h2><span id="jobcount"></span></div>
+<div id="jobs"></div>
+</main>
+<script>
+'use strict';
+const $=id=>document.getElementById(id),hook=window.chrome&&chrome.webview,say=o=>hook&&hook.postMessage({plexo:o});
+// Names come from servers and torrents, so they only ever become text.
+const el=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e};
+const size=b=>b>=1073741824?(b/1073741824).toFixed(2)+' GB':b>=1048576?(b/1048576).toFixed(1)+' MB':Math.round(b/1024)+' KB';
+const left=s=>s<60?Math.ceil(s)+' s':s<3600?Math.floor(s/60)+' min '+Math.floor(s%60)+' s':Math.floor(s/3600)+' h '+Math.floor(s%3600/60)+' min';
+const KIND={wifi:'WI-FI',usb:'USB',ethernet:'LAN',mobile:'MOBILE',bluetooth:'BT'};
+const known=k=>KIND[k]?k:'other';
+let st=null,seen={},chart=[],peak=0,netKey='',radioKey='';
+// Networks of the same kind get different colors.
+const tint=(ways,i)=>{const n=ways.slice(0,i).filter(w=>w.kind===ways[i].kind).length;return known(ways[i].kind)+(n?n===1?' second':' third':'')};
+const colorOf=cls=>cls.includes('third')?'var(--rose)':cls.includes('second')?'var(--violet)':'var(--'+({usb:'usb',mobile:'usb',bluetooth:'usb',wifi:'wifi',ethernet:'ethernet'}[cls.split(' ')[0]]||'other')+')';
+const title=w=>{const n=st.nets.find(n=>n.id===w.id);return n&&n.network?n.network:w.name};
+const note=t=>{$('msg').textContent=t;$('msg').hidden=!t};
+function nets(){
+ const key=JSON.stringify([st.nets,st.off,st.vpn,st.known]);if(key===netKey)return;netKey=key;
+ const on=st.nets.filter(n=>!st.off.includes(n.id));
+ $('count').textContent=st.known?st.nets.length+' detected · '+on.length+' selected':'Looking…';
+ const box=$('nets'),focus=document.activeElement&&document.activeElement.dataset.net;box.replaceChildren();
+ st.nets.forEach((n,i)=>{
+  const c=el('label','net '+tint(st.nets,i)+(st.off.includes(n.id)?' off':'')),t=el('div','top'),k=el('input');
+  k.type='checkbox';k.checked=!st.off.includes(n.id);k.dataset.net=n.id;k.onchange=()=>say({c:'net',id:n.id,on:k.checked});
+  t.append(k,el('b','',n.network||n.name),el('span','tag',KIND[n.kind]||'NET'));
+  c.append(t,el('div','mono',n.name+' · '+n.ip),el('div','mono',n.about),el('div','ping',n.ping===null?'No internet':n.ping+' ms'));
+  box.append(c);if(focus===n.id)k.focus()});
+ if(st.known&&!st.nets.length)box.append(el('div','empty','No connection found.'));
+ const h=$('hints');h.replaceChildren();
+ if(st.vpn)h.append(el('div','note','A VPN is active, so everything goes through it and networks are not combined. Turn it off to combine them.'));
+ else if(st.known&&on.length<2)h.append(el('div','note','One network in use: nothing to combine yet. Add a phone over USB for a second internet line.'));
+ const gates=on.map(n=>n.gate).filter(g=>g),twin=gates.some((g,i)=>gates.indexOf(g)!==i);
+ if(twin)h.append(el('div','note','Two of these networks lead to the same router ('+gates.find((g,i)=>gates.indexOf(g)!==i)+'). They share one internet line, so this only helps when the Wi-Fi itself is the slow part.'));
+ const many=on.length>1&&!st.vpn;$('badge').textContent=many?on.length+' networks combined':'Single network';$('badge').classList.toggle('many',many);
+ for(const [id,kinds] of [['s-usb',['usb']],['s-wifi',['wifi']],['s-eth',['ethernet']]])$(id).classList.toggle('on',st.nets.some(n=>kinds.includes(n.kind)));
+}
+function radios(){
+ const key=JSON.stringify([st.radios,st.nets.map(n=>[n.id,n.network])]);if(key===radioKey||document.activeElement&&document.activeElement.closest('#radios'))return;radioKey=key;
+ const r=st.radios;
+ $('wifitext').textContent=!r.length?'No Wi-Fi adapter found.':r.length===1?'This computer has one Wi-Fi adapter, and Windows keeps it on one network at a time. To use 2.4 GHz and 5 GHz together, add a USB Wi-Fi adapter: it appears here and you can choose a network for each.':'Choose a different network for each adapter, for example 5 GHz here and 2.4 GHz there.';
+ $('radios').replaceChildren(...r.map(a=>{
+  const d=el('div','radio'),s=el('select'),b=el('button','','Connect'),now=(st.nets.find(n=>n.id===a.id)||{}).network;
+  s.setAttribute('aria-label','Network for '+a.about);a.saved.forEach(n=>s.append(new Option(n+(n===now?' (connected)':''),n,false,n===now)));
+  b.disabled=!a.saved.length;b.onclick=()=>{b.blur();say({c:'wifi',id:a.id,network:s.value});note('Connecting to '+s.value+'…')};
+  d.append(el('span','mono',a.about),s,b);return d}));
+}
+function speeds(){
+ const now=performance.now(),by={};
+ for(const j of st.jobs){
+  const old=seen[j.id]||{at:now,ways:j.ways.map(w=>w.got),v:j.ways.map(()=>0)},dt=(now-old.at)/1000;
+  const v=dt>.2?j.ways.map((w,i)=>j.state==='run'?old.v[i]*.5+Math.max(0,w.got-old.ways[i])/dt*.5:0):old.v;
+  j.v=v;seen[j.id]={at:dt>.2||!seen[j.id]?now:old.at,ways:dt>.2?j.ways.map(w=>w.got):old.ways,v};
+  j.ways.forEach((w,i)=>{const b=by[w.id]||(by[w.id]={w,v:0});b.v+=v[i]});
+ }
+ return Object.values(by);
+}
+const NS='http://www.w3.org/2000/svg',sv=(t,a,x)=>{const e=document.createElementNS(NS,t);for(const k in a)e.setAttribute(k,a[k]);if(x)e.textContent=x;return e};
+function hero(by){
+ const busy=st.jobs.some(j=>j.state==='run');$('hero').hidden=!busy;if(!busy){chart=[];peak=0;return}
+ const total=by.reduce((a,b)=>a+b.v,0);peak=Math.max(peak,total);const [n,u]=size(total).split(' ');
+ $('speed').textContent=n;$('unit').textContent=u+'/s';$('peak').textContent='PEAK '+size(peak)+'/s';
+ const ways=by.map(b=>b.w),f=$('flow'),gap=110/(by.length+1);f.replaceChildren();
+ by.forEach((b,i)=>{const y=gap*(i+1),c=colorOf(tint(ways,i));
+  f.append(sv('path',{d:`M160 ${y}C200 ${y} 205 55 240 55`,fill:'none',style:'stroke:'+c,'stroke-width':3,'stroke-dasharray':'7 6'}),sv('circle',{cx:158,cy:y,r:4,style:'fill:'+c}),
+  sv('text',{x:148,y:y-3,'text-anchor':'end','font-size':10,style:'fill:var(--faint)'},title(b.w).slice(0,22)),sv('text',{x:148,y:y+11,'text-anchor':'end','font-size':12,style:'fill:'+c},size(b.v)+'/s'))});
+ f.append(sv('path',{d:'M240 55H285',style:'stroke:var(--text)','stroke-width':6,'stroke-linecap':'round'}));
+ chart.push(by.map(b=>b.v));if(chart.length>60)chart.shift();
+ const top=Math.max(1,...chart.map(p=>p.reduce((a,b)=>a+b,0))),x=i=>300*i/Math.max(1,chart.length-1),g=$('chart');g.replaceChildren();
+ by.forEach((b,k)=>{const sum=(p,n)=>100-98*p.slice(0,n).reduce((a,b)=>a+(b||0),0)/top;
+  g.append(sv('path',{style:'fill:'+colorOf(tint(ways,k))+';opacity:.75',d:'M'+chart.map((p,i)=>x(i)+' '+sum(p,k+1)).join('L')+'L'+chart.map((p,i)=>x(i)+' '+sum(p,k)).reverse().join('L')+'Z'}))});
+}
+const cards={};
+function jobs(){
+ const list=$('jobs');$('jobcount').textContent=st.jobs.length?st.jobs.length+(st.jobs.length===1?' file':' files'):'';
+ for(const id in cards)if(!st.jobs.some(j=>j.id==id)){cards[id].remove();delete cards[id];delete seen[id]}
+ let none=$('none');if(!st.jobs.length&&!none){none=el('div','empty','Paste a link above, or drop a .torrent file here.');none.id='none';list.append(none)}else if(st.jobs.length&&none)none.remove();
+ for(const j of st.jobs){
+  let c=cards[j.id];
+  if(!c){c=cards[j.id]=el('div','job');c.top=el('div','top');c.ext=el('span','ext');const t=el('div','grow');c.name=el('div','name');c.info=el('div','mono');t.append(c.name,c.info);c.acts=el('span','');c.top.append(c.ext,t,c.acts);c.grid=el('div','grid');c.table=el('table');c.append(c.top,c.grid,c.table);list.prepend(c)}
+  const v=j.v.reduce((a,b)=>a+b,0),pct=j.total?Math.min(100,j.got/j.total*100):0,going=j.state==='run'||j.state==='paused';
+  c.name.textContent=j.name;c.ext.textContent=j.torrent?'P2P':(j.name.includes('.')?j.name.split('.').pop():'FILE').slice(0,4).toUpperCase();
+  c.info.className='mono'+(j.state==='stopped'?' err':'');
+  c.info.textContent=j.state==='stopped'?j.why:j.state==='done'?'Complete · '+size(j.got):!j.total?'Looking for peers…':
+   size(j.got)+' of '+size(j.total)+' · '+pct.toFixed(0)+'%'+(j.state==='paused'?' · Paused':v>0?' · '+left((j.total-j.got)/v)+' left':'')+(j.torrent?' · '+j.peers+' peers':'');
+  if(c.state!==j.state){c.state=j.state;
+   const b=(t,w,cls)=>{const x=el('button',cls,t);x.onclick=()=>say({c:'act',id:j.id,what:w});return x};
+   c.acts.replaceChildren(...(going?[b(j.state==='paused'?'Resume':'Pause','pause',j.state==='paused'?'main':''),' ',b('Cancel','cancel','bad')]:j.state==='done'?[b('Open','open','main'),' ',b('Folder','show'),' ',b('Remove from list','drop')]:[b('Remove from list','drop')]))}
+  const parts=j.parts.length?[...j.parts].sort((a,b)=>a[0]-b[0]):[[0,j.total?j.got:0,j.total||1,-1]];
+  c.grid.replaceChildren(...parts.map(p=>{const i=el('i','net-part'),len=p[2]-p[0];i.style.flex=Math.max(1,len)+' 1 0';if(p[3]>=0&&p[1]>p[0])i.style.setProperty('--c',colorOf(tint(j.ways,p[3])));else if(p[3]<0)i.style.setProperty('--c','var(--accent)');i.style.setProperty('--p',(len?(p[1]-p[0])/len*100:0)+'%');return i}));
+  c.grid.hidden=!going;
+  const sum=j.ways.reduce((a,w)=>a+w.got,0)||1,head=el('tr');['Network','Share','Speed','Downloaded'].forEach(t=>head.append(el('th','',t)));
+  c.table.replaceChildren(head,...j.ways.map((w,i)=>{const r=el('tr',tint(j.ways,i)),a=el('td'),d=el('span','dot');d.style.setProperty('--c',colorOf(tint(j.ways,i)));a.append(d,title(w));r.append(a,el('td','',Math.round(w.got/sum*100)+'%'),el('td','',size(j.v[i])+'/s'),el('td','',size(w.got)));return r}));
+ }
+}
+function draw(){
+ nets();radios();hero(speeds());jobs();
+ $('folder').textContent=st.folder;$('auto').checked=st.auto;
+ [...$('streams').children].forEach(b=>b.setAttribute('aria-pressed',b.value==st.streams));
+ const on=st.vpn?1:Math.max(1,st.nets.filter(n=>!st.off.includes(n.id)).length);
+ $('total').textContent=st.streams+' / network · '+Math.min(32,st.streams*on)+' total';
+ $('pending').hidden=!st.pending;$('pendname').textContent=st.pending||'';
+}
+for(const n of [1,2,4,8]){const b=el('button','',n+'×');b.value=n;b.onclick=()=>say({c:'streams',n});$('streams').append(b,' ')}
+const go=()=>{const v=$('link').value.trim();if(!/^(https?:\/\/|magnet:\?)/i.test(v))return;note('Asking the server…');say({c:'add',url:v});$('link').value='';$('go').disabled=true};
+$('go').onclick=go;$('link').oninput=()=>{$('go').disabled=!/^(https?:\/\/.|magnet:\?.)/i.test($('link').value.trim())};
+$('link').onkeydown=e=>{if(e.key==='Enter')go()};
+$('browse').onclick=()=>say({c:'folder'});$('auto').onchange=e=>say({c:'auto',on:e.target.checked});
+$('take').onclick=()=>say({c:'take'});$('leave').onclick=()=>say({c:'leave'});
+const torrent=f=>{if(!f)return;if(!/\.torrent$/i.test(f.name)||f.size>10485760)return note('This is not a .torrent file.');
+ const r=new FileReader();r.onload=()=>say({c:'file',name:f.name.replace(/\.torrent$/i,''),data:r.result.split(',')[1]||''});r.readAsDataURL(f)};
+$('pick').onclick=()=>$('file').click();$('file').onchange=e=>{torrent(e.target.files[0]);e.target.value=''};
+addEventListener('dragover',e=>{e.preventDefault();document.body.classList.add('drop')});
+addEventListener('dragleave',e=>{if(!e.relatedTarget)document.body.classList.remove('drop')});
+addEventListener('drop',e=>{e.preventDefault();document.body.classList.remove('drop');[...e.dataTransfer.files].forEach(torrent)});
+if(hook){hook.addEventListener('message',e=>{const m=e.data&&e.data.plexo;if(!m)return;if(m.say!==undefined)return note(m.say);st=m;draw()});
+ const ask=()=>{if(!document.hidden)say({c:'state'})};ask();setInterval(ask,1000);document.addEventListener('visibilitychange',ask)}
+</script>
+</html>

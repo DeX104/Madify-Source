@@ -66,6 +66,8 @@ pub fn check(api: &str, trusted: &str) -> Option<News> {
     (is_sha256(sha) && is_trusted(url, trusted)).then(|| News { version: tag.trim_start_matches(['v', 'V']).into(), url: url.into(), sha: sha.to_ascii_lowercase() })
 }
 
+/// Not in use while `patched` makes the installer.
+#[allow(dead_code)]
 /// Download the installer into `dir`. A file whose digest does not match is never written.
 pub fn fetch(n: &News, dir: &Path) -> Result<PathBuf, String> {
     let raw = http("GET", &n.url, "", &[])?;
