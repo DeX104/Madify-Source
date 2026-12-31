@@ -85,6 +85,8 @@ pub struct Settings {
     pub downloads: String,
     /// Ask where to save each file.
     pub ask_dl: bool,
+    /// Large files are fetched over every network at once.
+    pub split_dl: bool,
     /// The web engine draws without the graphics card.
     pub no_gpu: bool,
     /// Sites without a dark mode are darkened while Madify itself is dark.
@@ -157,6 +159,7 @@ impl Default for Settings {
             keys: Vec::new(),
             downloads: String::new(),
             ask_dl: false,
+            split_dl: true,
             no_gpu: false,
             web_dark: false,
             plain_icons: false,

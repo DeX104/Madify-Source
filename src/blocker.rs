@@ -39,24 +39,35 @@ pub fn guard(js: &str) -> String {
 }
 
 /// The rule and the manifest for a choice of sites. The engine applies them by itself, so nothing runs per request.
-fn fitted(raw: &str, mode: u8, sites: &[String]) -> Option<(String, String)> {
+/// `brave`: requests are left to `brave.rs`, whose exceptions and harmless replacements would never get a turn
+/// otherwise. Frames, sockets and the hiding of ads stay here.
+fn fitted(raw: &str, mode: u8, sites: &[String], brave: bool) -> Option<(String, String)> {
     // The engine refuses the whole package when one name is written in other letters.
     let sites: Vec<&String> = sites.iter().filter(|s| s.is_ascii()).collect();
-    if mode == 0 || mode == 1 && sites.is_empty() {
+    let chosen = !(mode == 0 || mode == 1 && sites.is_empty());
+    if !chosen && !brave {
         return None;
     }
-    let mut when = serde_json::json!({ "resourceTypes": ["main_frame"] });
-    if !sites.is_empty() {
-        when[if mode == 1 { "requestDomains" } else { "excludedRequestDomains" }] = serde_json::json!(sites);
+    let mut rule = Vec::new();
+    if chosen {
+        let mut when = serde_json::json!({ "resourceTypes": ["main_frame"] });
+        if !sites.is_empty() {
+            when[if mode == 1 { "requestDomains" } else { "excludedRequestDomains" }] = serde_json::json!(sites);
+        }
+        rule.push(serde_json::json!({ "id": 1, "priority": 1_000_000_000, "action": { "type": "allowAllRequests" }, "condition": when }));
     }
-    let rule = serde_json::json!([{ "id": 1, "priority": 1_000_000_000, "action": { "type": "allowAllRequests" }, "condition": when }]);
+    if brave {
+        let when = serde_json::json!({ "resourceTypes": ["script", "xmlhttprequest", "image", "stylesheet", "font", "media", "ping", "other"] });
+        rule.push(serde_json::json!({ "id": 2, "priority": 999_999_999, "action": { "type": "allow" }, "condition": when }));
+    }
+    let rule = serde_json::json!(rule);
     let mut v: serde_json::Value = serde_json::from_str(raw).ok()?;
     v["declarative_net_request"]["rule_resources"].as_array_mut()?.push(serde_json::json!({ "id": "own", "enabled": true, "path": "own.json" }));
     let host = |s: &&String| if s.parse::<std::net::Ipv4Addr>().is_ok() { format!("*://{s}/*") } else { format!("*://*.{s}/*") };
     let hosts: Vec<String> = sites.iter().map(host).collect();
-    if hosts.is_empty() {
+    if chosen && hosts.is_empty() {
         v.as_object_mut()?.remove("content_scripts");
-    } else {
+    } else if chosen {
         for c in v["content_scripts"].as_array_mut()? {
             if mode == 2 {
                 c["matches"] = serde_json::json!(hosts);
@@ -79,7 +90,7 @@ fn fit(home: &Path) -> Option<bool> {
     let raw = std::fs::read_to_string(&first).ok()?;
     let (rule, want) = {
         let s = SCOPE.read().ok()?;
-        fitted(&raw, s.0, &s.1).unwrap_or((String::new(), raw.clone()))
+        fitted(&raw, s.0, &s.1, crate::brave::ready()).unwrap_or((String::new(), raw.clone()))
     };
     // The manifest does not tell which sites are in the rule, so both are compared.
     let own = home.join("own.json");
@@ -229,14 +240,17 @@ mod tests {
     fn choice_of_sites() {
         let raw = r#"{"content_scripts":[{"matches":["http://*/*"],"exclude_matches":["*://*.x.com/*"]}],"declarative_net_request":{"rule_resources":[{"id":"ads"}]}}"#;
         let sites = ["a.com".to_string(), "10.0.0.1".into(), "bücher.de".into()];
-        assert!(fitted(raw, 0, &sites).is_none() && fitted(raw, 1, &[]).is_none());
-        let (rule, m) = fitted(raw, 1, &sites).unwrap();
+        assert!(fitted(raw, 0, &sites, false).is_none() && fitted(raw, 1, &[], false).is_none());
+        let (rule, m) = fitted(raw, 1, &sites, false).unwrap();
         assert!(rule.contains(r#""requestDomains":["a.com","10.0.0.1"]"#) && !rule.contains("excluded"));
         assert!(m.contains(r#"["*://*.x.com/*","*://*.a.com/*","*://10.0.0.1/*"]"#) && m.contains("own.json") && m.contains("http://*/*"));
-        let (rule, m) = fitted(raw, 2, &sites).unwrap();
+        let (rule, m) = fitted(raw, 2, &sites, false).unwrap();
         assert!(rule.contains("excludedRequestDomains") && m.contains(r#""matches":["*://*.a.com/*","*://10.0.0.1/*"]"#));
-        let (rule, m) = fitted(raw, 2, &[]).unwrap();
+        let (rule, m) = fitted(raw, 2, &[], false).unwrap();
         assert!(!rule.contains("Domains") && !m.contains("content_scripts"));
+        let (rule, m) = fitted(raw, 0, &[], true).unwrap();
+        assert!(rule.contains(r#""allow""#) && !rule.contains("allowAllRequests") && !rule.contains("frame") && m.contains("content_scripts"));
+        assert!(fitted(raw, 1, &sites, true).unwrap().0.contains("allowAllRequests"));
     }
 
     #[test]

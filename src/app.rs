@@ -75,12 +75,16 @@ pub const WM_SYNC: u32 = WM_APP + 6;
 pub const WM_TRANSLATE: u32 = WM_APP + 7;
 /// Sent by a media probe when its answer is ready.
 pub const WM_MEDIA: u32 = WM_APP + 8;
+/// A server answered whether a download can be split.
+pub const WM_SPLIT: u32 = WM_APP + 11;
 /// The user clicked or closed a website's notification.
 pub const WM_NOTE: u32 = WM_APP + 9;
 /// The small video window closed; the parameters hold its last place.
 pub const WM_PIP: u32 = WM_APP + 10;
 /// Tab, the playlist that was read, and what it holds.
 type MediaReply = (u64, String, Vec<crate::media::MediaItem>);
+/// Number of the download, and how to split it.
+type SplitReply = (usize, Option<crate::media::plexo::Plan>);
 type Painted = (String, i32, i32, Vec<u32>);
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -246,6 +250,9 @@ pub enum Ev {
     DlNew(u64, ICoreWebView2DownloadOperation),
     /// A download that waits for the user to choose where to save it.
     DlAsk(engine::DlAsk),
+    /// A large download that may be split over several connections.
+    DlTry(engine::DlAsk),
+    DlPlans,
     /// The zoom of a page changed without Madify's buttons.
     Zoomed(u64),
     DlTick,
@@ -725,6 +732,10 @@ pub struct App {
     tr_rx: std::sync::mpsc::Receiver<(u64, String)>,
     media_tx: std::sync::mpsc::Sender<MediaReply>,
     media_rx: std::sync::mpsc::Receiver<MediaReply>,
+    split_tx: std::sync::mpsc::Sender<SplitReply>,
+    split_rx: std::sync::mpsc::Receiver<SplitReply>,
+    /// Downloads whose server has been asked, by number.
+    splits: Vec<(usize, engine::DlAsk)>,
 }
 
 pub fn post(ev: Ev) {
@@ -785,10 +796,17 @@ impl App {
         engine::ADBLOCK.set(set.adblock);
         engine::set_certs(&set.certs);
         crate::blocker::set_scope(set.block_at, &set.block_sites);
-        let home = dir.clone();
-        let blocker = Some(std::thread::spawn(move || crate::blocker::prepare(&home)));
+        let (home, on) = (dir.clone(), set.adblock);
+        let blocker = Some(std::thread::spawn(move || {
+            // First, because the package leaves requests to it once it is there.
+            if on {
+                crate::brave::start(&home);
+            }
+            crate::blocker::prepare(&home)
+        }));
         engine::STILL.set(set.no_autoplay);
         engine::ASK.set(set.ask_dl);
+        engine::SPLIT.set(set.split_dl);
         let marks = load(&dir, "bookmark.json").unwrap_or_else(|| {
             [("Google", "https://www.google.com/"), ("YouTube", "https://www.youtube.com/"), ("Gmail", "https://mail.google.com/")]
                 .map(|(t, u)| Bookmark { url: u.into(), title: t.into(), ..Default::default() })
@@ -799,6 +817,7 @@ impl App {
         let (ext_tx, ext_rx) = std::sync::mpsc::channel();
         let (tr_tx, tr_rx) = std::sync::mpsc::channel();
         let (media_tx, media_rx) = std::sync::mpsc::channel();
+        let (split_tx, split_rx) = std::sync::mpsc::channel();
         let mut app = Self {
             hwnd, edit, popup, private, set, marks,
             mark_dir: String::new(),
@@ -922,6 +941,9 @@ impl App {
             tr_rx,
             media_tx,
             media_rx,
+            split_tx,
+            split_rx,
+            splits: Vec::new(),
         };
         lang::set(app.set.lang);
         keys::set(&app.set.keys);
@@ -2723,16 +2745,10 @@ impl App {
             }
             Ev::DlNew(id, op) => {
                 self.dl_new(id, op);
-                // A download link is not a page: the address returns to the page being shown.
-                if let Some(i) = self.index(id) {
-                    let src = self.tabs[i].view.as_ref().map(|v| v.source()).unwrap_or_default();
-                    if src.starts_with("http") || src.starts_with("file") {
-                        self.tabs[i].url = src;
-                    } else {
-                        self.tabs[i].page = Page::Downloads;
-                    }
-                }
+                self.dl_landed(id);
             }
+            Ev::DlTry(a) => self.dl_try(a),
+            Ev::DlPlans => self.dl_plans(),
             Ev::SideTick => {
                 let _ = unsafe { KillTimer(Some(self.hwnd), 5) };
                 if !self.side_hot && self.side_open && (POP_OPEN.get() || self.pressed.is_some()) {

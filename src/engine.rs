@@ -23,6 +23,8 @@ thread_local! {
     pub static STILL: Cell<bool> = const { Cell::new(false) };
     /// Every download waits until the user has chosen where to save it.
     pub static ASK: Cell<bool> = const { Cell::new(false) };
+    /// Large files are fetched over every network at once (see `plexo.rs`).
+    pub static SPLIT: Cell<bool> = const { Cell::new(true) };
     /// Sites without a dark mode are darkened.
     pub static NIGHT: Cell<bool> = const { Cell::new(false) };
     /// Target language for translation, and whether quick translation of selected text is on.
@@ -238,9 +240,9 @@ pub fn create_view(env: &Env, hwnd: HWND, id: u64, private: bool) -> Res<()> {
     }
 }
 
-/// A download held back until the user has chosen where to save it.
+/// A download held back until the user has chosen where to save it, or until it is known whether it can be split.
 pub struct DlAsk {
-    tab: u64,
+    pub tab: u64,
     args: ICoreWebView2DownloadStartingEventArgs,
     hold: ICoreWebView2Deferral,
     op: ICoreWebView2DownloadOperation,
@@ -250,22 +252,46 @@ pub struct DlAsk {
 
 impl DlAsk {
     /// Start the download at `to`, or cancel it.
-    pub fn answer(self, to: Option<&Path>) {
+    pub fn answer(mut self, to: Option<&Path>) {
+        let Some(p) = to else { return self.cancel() };
+        // When the engine refuses this location, it keeps its own: the usual download folder.
+        let _ = unsafe { self.args.SetResultFilePath(&HSTRING::from(p)) };
+        self.path = read(|p| unsafe { self.args.ResultFilePath(p) }).into();
+        if splits(&self.op) { post(Ev::DlTry(self)) } else { self.begin() }
+    }
+    /// Let the engine download it.
+    pub fn begin(self) {
         unsafe {
-            let ok = match to {
-                Some(p) => {
-                    // When the engine refuses this location, it keeps its own: the usual download folder.
-                    let _ = self.args.SetResultFilePath(&HSTRING::from(p));
-                    dl_begin(self.tab, &self.op)
-                }
-                None => self.args.SetCancel(true),
-            };
-            if ok.is_err() {
+            if dl_begin(self.tab, &self.op).is_err() {
                 let _ = self.args.SetCancel(true);
             }
             let _ = self.hold.Complete();
         }
     }
+    /// The engine drops it.
+    pub fn cancel(self) {
+        unsafe {
+            let _ = self.args.SetCancel(true);
+            let _ = self.hold.Complete();
+        }
+    }
+    pub fn url(&self) -> String {
+        dl_url(&self.op)
+    }
+    pub fn total(&self) -> i64 {
+        dl_total(&self.op)
+    }
+}
+
+fn dl_total(op: &ICoreWebView2DownloadOperation) -> i64 {
+    let mut n = 0;
+    let _ = unsafe { op.TotalBytesToReceive(&mut n) };
+    n
+}
+
+/// Large enough to be worth asking the server whether it can be split.
+fn splits(op: &ICoreWebView2DownloadOperation) -> bool {
+    SPLIT.get() && dl_total(op) >= crate::media::plexo::LEAST && dl_url(op).starts_with("http")
 }
 
 /// Report a new download, and later whether it is still running.
@@ -561,12 +587,27 @@ pub struct View {
     unlit: Slot,
     /// The same as `still`, for the ad cleanup and for the parts of a page that are never darkened.
     clean: Slot,
+    /// The same as `still`, for what Brave's filters do on the page being opened.
+    brave: Slot,
     glare: Slot,
     /// The next navigation was asked for by Madify itself: the address box, a bookmark, a new tab.
     ours: std::rc::Rc<Cell<bool>>,
 }
 
 type Slot = std::rc::Rc<std::cell::RefCell<String>>;
+
+/// What Brave's filters look at, and the names filter lists have for it. Pages themselves are left out.
+const BRAVE_KINDS: [(COREWEBVIEW2_WEB_RESOURCE_CONTEXT, &str); 9] = [
+    (COREWEBVIEW2_WEB_RESOURCE_CONTEXT_SCRIPT, "script"),
+    (COREWEBVIEW2_WEB_RESOURCE_CONTEXT_FETCH, "xmlhttprequest"),
+    (COREWEBVIEW2_WEB_RESOURCE_CONTEXT_XML_HTTP_REQUEST, "xmlhttprequest"),
+    (COREWEBVIEW2_WEB_RESOURCE_CONTEXT_IMAGE, "image"),
+    (COREWEBVIEW2_WEB_RESOURCE_CONTEXT_STYLESHEET, "stylesheet"),
+    (COREWEBVIEW2_WEB_RESOURCE_CONTEXT_FONT, "font"),
+    (COREWEBVIEW2_WEB_RESOURCE_CONTEXT_MEDIA, "media"),
+    (COREWEBVIEW2_WEB_RESOURCE_CONTEXT_PING, "ping"),
+    (COREWEBVIEW2_WEB_RESOURCE_CONTEXT_OTHER, "other"),
+];
 
 fn darken(web: &ICoreWebView2, on: bool) {
     let args = if on { serde_json::json!({ "enabled": true }) } else { serde_json::json!({}) };
@@ -578,7 +619,8 @@ fn darken(web: &ICoreWebView2, on: bool) {
 fn tally(web: &ICoreWebView2) {
     let private = web.cast::<ICoreWebView2_13>().and_then(|w| unsafe { w.Profile() }).is_ok_and(|p| flag(|b| unsafe { p.IsInPrivateModeEnabled(b) }));
     let page = read(|p| unsafe { web.Source(p) });
-    if !guarded(&page) || private {
+    // Brave's part is counted one by one as well.
+    if !guarded(&page) || private || crate::brave::ready() {
         return;
     }
     let js = "performance.getEntriesByType('resource').map(e=>e.name.split('/')[2]||'').filter(h=>h&&h!==location.host).join(' ')";
@@ -614,6 +656,27 @@ fn judge(web: &ICoreWebView2, unlit: &Slot) {
     });
 }
 
+/// See `View::swap_script`.
+fn swap_script(web: &ICoreWebView2, slot: &Slot, js: Option<String>, then: impl Fn() + 'static) -> bool {
+    let old = slot.take();
+    if !old.is_empty() {
+        let _ = unsafe { web.RemoveScriptToExecuteOnDocumentCreated(&HSTRING::from(old)) };
+    }
+    let Some(js) = js else { return false };
+    let slot = slot.clone();
+    let owner = web.clone();
+    let done = AddScriptToExecuteOnDocumentCreatedCompletedHandler::create(Box::new(move |_, id| {
+        // Replaced twice before the engine answered, as on a redirect: the earlier one goes.
+        let old = slot.replace(id);
+        if !old.is_empty() {
+            let _ = unsafe { owner.RemoveScriptToExecuteOnDocumentCreated(&HSTRING::from(old)) };
+        }
+        then();
+        Ok(())
+    }));
+    unsafe { web.AddScriptToExecuteOnDocumentCreated(&HSTRING::from(js), &done) }.is_ok()
+}
+
 impl Drop for View {
     fn drop(&mut self) {
         unsafe {
@@ -625,7 +688,7 @@ impl Drop for View {
 impl View {
     pub fn new(ctl: ICoreWebView2Controller, env: &Env, id: u64) -> Res<Self> {
         let web = unsafe { ctl.CoreWebView2()? };
-        let v = Self { ctl, web, suspended: false, armed: Default::default(), workers: Default::default(), frames: Default::default(), quick: Default::default(), still: Default::default(), unlit: Default::default(), clean: Default::default(), glare: Default::default(), ours: Default::default() };
+        let v = Self { ctl, web, suspended: false, armed: Default::default(), workers: Default::default(), frames: Default::default(), quick: Default::default(), still: Default::default(), unlit: Default::default(), clean: Default::default(), brave: Default::default(), glare: Default::default(), ours: Default::default() };
         v.hook(env, id)?;
         let _ = v.identity();
         if id < SIDE_ID && TR_CFG.with(|c| c.borrow().1) {
@@ -665,6 +728,7 @@ impl View {
             let (ours, trusted, shady) = (self.ours.clone(), Cell::new(false), std::rc::Rc::new(Cell::new(false)));
             // Scripts of an ad network that takes over tabs were found on this page.
             let (found, clean) = (shady.clone(), shady.clone());
+            let brave = self.brave.clone();
             web.add_NavigationStarting(
                 &NavigationStartingEventHandler::create(Box::new(move |w, a| {
                     let (Some(w), Some(a)) = (w, a) else { return Ok(()) };
@@ -683,6 +747,11 @@ impl View {
                             BLOCK_COUNT.set(BLOCK_COUNT.get() + 1);
                             return a.SetCancel(true);
                         }
+                    }
+                    if id < SIDE_ID {
+                        let to = read(|p| a.Uri(p));
+                        let js = guarded(&to).then(|| crate::brave::page_script(&to)).flatten();
+                        swap_script(&w, &brave, js, || {});
                     }
                     post(Ev::Loading(id));
                     Ok(())
@@ -914,6 +983,11 @@ impl View {
                             post(Ev::DlAsk(DlAsk { tab: id, args: a, hold, op, path: path.into() }));
                             return Ok(());
                         }
+                        if splits(&op) {
+                            let hold = a.GetDeferral()?;
+                            post(Ev::DlTry(DlAsk { tab: id, args: a, hold, op, path: path.into() }));
+                            return Ok(());
+                        }
                         dl_begin(id, &op)
                     })),
                     t,
@@ -990,6 +1064,11 @@ impl View {
                     watch(windows::core::w!("*"), what)?;
                 }
             }
+            if id < SIDE_ID {
+                for (what, _) in BRAVE_KINDS {
+                    watch(windows::core::w!("*"), what)?;
+                }
+            }
             let env = env.clone();
             let (names, frames) = (self.armed.clone(), self.frames.clone());
             web.add_WebResourceRequested(
@@ -1017,9 +1096,12 @@ impl View {
                     let url = read(|p| req.Uri(p));
                     let page = w.as_ref().map(|w| read(|p| w.Source(p))).unwrap_or_default();
                     let script = ctx == COREWEBVIEW2_WEB_RESOURCE_CONTEXT_SCRIPT;
+                    let kind = BRAVE_KINDS.iter().find(|k| k.0 == ctx && id < SIDE_ID).map(|k| k.1);
+                    // Brave's filters may have an exception or a replacement for these.
+                    let ours = kind.is_none() || !crate::brave::ready();
                     if guarded(&page)
                         && ctx != COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT
-                        && (is_blocked(&url) || script && is_ad_script(&url, &page) || private && crate::blocker::is_ad_request(&url, &page))
+                        && (ours && (is_blocked(&url) || private && crate::blocker::is_ad_request(&url, &page)) || script && is_ad_script(&url, &page))
                     {
                         let r = env.CreateWebResourceResponse(
                             None,
@@ -1033,6 +1115,21 @@ impl View {
                         }
                         BLOCK_COUNT.set(BLOCK_COUNT.get() + 1);
                         return Ok(());
+                    }
+                    if let (true, Some(kind)) = (guarded(&page), kind) {
+                        let r = match crate::brave::check(&url, &page, kind) {
+                            crate::brave::Verdict::Allow => None,
+                            crate::brave::Verdict::Block => Some(env.CreateWebResourceResponse(None, 403, windows::core::w!("Blocked"), &HSTRING::new())?),
+                            crate::brave::Verdict::Swap(mime, body) => {
+                                let heads = format!("Content-Type: {mime}\r\nAccess-Control-Allow-Origin: *\r\nCache-Control: no-store");
+                                let body = windows::Win32::UI::Shell::SHCreateMemStream(Some(&body));
+                                Some(env.CreateWebResourceResponse(body.as_ref(), 200, windows::core::w!("OK"), &HSTRING::from(heads))?)
+                            }
+                        };
+                        if let Some(r) = r {
+                            BLOCK_COUNT.set(BLOCK_COUNT.get() + 1);
+                            return a.SetResponse(&r);
+                        }
                     }
                     let media = ctx == COREWEBVIEW2_WEB_RESOURCE_CONTEXT_MEDIA;
                     if id < SIDE_ID && (media || read(|p| req.Uri(p)).contains(".m3u8")) {
@@ -1267,18 +1364,7 @@ impl View {
     /// Replace the startup script whose number is recorded in `slot`. `then` is called once the script is
     /// registered; returns false when there was nothing to register.
     fn swap_script(&self, slot: &Slot, js: Option<String>, then: impl Fn() + 'static) -> bool {
-        let old = slot.take();
-        if !old.is_empty() {
-            let _ = unsafe { self.web.RemoveScriptToExecuteOnDocumentCreated(&HSTRING::from(old)) };
-        }
-        let Some(js) = js else { return false };
-        let slot = slot.clone();
-        let done = AddScriptToExecuteOnDocumentCreatedCompletedHandler::create(Box::new(move |_, id| {
-            slot.replace(id);
-            then();
-            Ok(())
-        }));
-        unsafe { self.web.AddScriptToExecuteOnDocumentCreated(&HSTRING::from(js), &done) }.is_ok()
+        swap_script(&self.web, slot, js, then)
     }
     /// The target language, theme, or quick translation changed: apply it to the open page as well.
     pub fn translate_cfg(&self) {
@@ -1749,6 +1835,11 @@ impl View {
         devtools(&self.web, "", "Runtime.evaluate", ask, move |r| {
             post(Ev::MediaPage(id, r.map(|mut r| r["result"]["value"].take()).unwrap_or_default()));
         });
+    }
+    /// The browser name this tab gives to sites.
+    pub fn agent(&self) -> String {
+        let s = unsafe { self.web.Settings() }.and_then(|s| s.cast::<ICoreWebView2Settings2>());
+        s.map(|s| read(|p| unsafe { s.UserAgent(p) })).unwrap_or_default()
     }
     /// Cookies this tab would send to `url`, as a `Cookie` header.
     pub fn cookies_for(&self, url: &str, done: impl FnOnce(String) + 'static) {

@@ -3,6 +3,7 @@
 //! WebView2 only starts when a site is opened.
 mod app;
 mod blocker;
+mod brave;
 mod cookies;
 mod crx;
 mod engine;
@@ -496,6 +497,7 @@ unsafe extern "system" fn main_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
         app::WM_EXT => dispatch(Ev::ExtMsg),
         app::WM_TRANSLATE => dispatch(Ev::TrMsg),
         app::WM_MEDIA => dispatch(Ev::MediaMsg),
+        app::WM_SPLIT => dispatch(Ev::DlPlans),
         app::WM_NOTE => dispatch(note::from_window(wp.0, lp.0)),
         app::WM_SYNC => dispatch(Ev::SyncDone),
         app::WM_PIP => dispatch(Ev::PipAt(pip::unpack(wp.0, lp.0))),

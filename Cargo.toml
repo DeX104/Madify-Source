@@ -9,6 +9,10 @@ repository = "https://github.com/madriztra/Madify"
 members = ["setup"]
 
 [dependencies]
+# The ad block engine of the Brave browser. Without "single-thread", so that the lists can be loaded in the background.
+adblock = { version = "0.14", default-features = false, features = ["embedded-domain-resolver", "full-regex-handling"] }
+base64 = "0.22"
+schannel = "0.1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 webview2-com = "0.39"
@@ -23,7 +27,10 @@ windows = { version = "0.62", features = [
     "Win32_Graphics_GdiPlus",
     "Win32_Graphics_Imaging",
     "Win32_Globalization",
+    "Win32_NetworkManagement_IpHelper",
+    "Win32_NetworkManagement_Ndis",
     "Win32_Networking_WinHttp",
+    "Win32_Networking_WinSock",
     "Win32_Security",
     "Win32_Security_Cryptography",
     "Win32_Storage_FileSystem",

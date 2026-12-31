@@ -14,6 +14,9 @@ use windows::Win32::Networking::WinHttp::*;
 use windows::Win32::System::Com::CoTaskMemFree;
 use windows::Win32::UI::Shell::{FOLDERID_Downloads, SHGetKnownFolderPath, KF_FLAG_DEFAULT};
 
+#[path = "plexo.rs"]
+pub mod plexo;
+
 pub const RUN: u8 = 0;
 pub const PAUSED: u8 = 1;
 pub const DONE: u8 = 2;
@@ -1149,17 +1152,21 @@ pub fn suggested_path(item: &MediaItem, dir: &str) -> PathBuf {
 
 /// Starts a download into `dir`, or into the usual folder when that one is not usable.
 pub fn start_download(item: MediaItem, cookie: String, dir: &str) -> Arc<Job> {
-    let dir = target_dir(dir);
-    let stem = stem_of(&item);
-    let claimed = claim(&dir, &stem, &item.ext);
+    let (stem, ext, host) = (stem_of(&item), item.ext.clone(), crate::store::host_of(&item.url).to_string());
+    launch(target_dir(dir), stem, ext, host, item.size.max(0), move |file, job| work(&item, &cookie, file, job))
+}
+
+/// Runs `work` on a thread of its own. It gets the temporary file, and returns the finished one and its extension.
+fn launch(dir: PathBuf, stem: String, ext: String, host: String, total: i64, work: impl FnOnce(File, &Job) -> Fallible<(PathBuf, String)> + Send + 'static) -> Arc<Job> {
+    let claimed = claim(&dir, &stem, &ext);
     let job = Arc::new(Job {
         got: AtomicI64::new(0),
-        total: AtomicI64::new(item.size.max(0)),
+        total: AtomicI64::new(total),
         state: AtomicU8::new(RUN),
         paused: AtomicBool::new(false),
         canceled: AtomicBool::new(false),
-        host: crate::store::host_of(&item.url).to_string(),
-        path: Mutex::new(claimed.as_ref().map_or_else(|_| numbered(&dir, &stem, 0, &item.ext), |c| c.0.clone())),
+        host,
+        path: Mutex::new(claimed.as_ref().map_or_else(|_| numbered(&dir, &stem, 0, &ext), |c| c.0.clone())),
         parts: Mutex::new(claimed.as_ref().map_or_else(|_| Vec::new(), |c| vec![c.1.clone()])),
         why: Mutex::new(""),
     });
@@ -1182,7 +1189,7 @@ pub fn start_download(item: MediaItem, cookie: String, dir: &str) -> Arc<Job> {
     let mine = job.clone();
     std::thread::spawn(move || {
         let job = mine;
-        let end = work(&item, &cookie, file, &job).and_then(|(from, ext)| {
+        let end = work(file, &job).and_then(|(from, ext)| {
             job.go_on()?;
             settle(&from, &dir, &stem, &ext)
         });

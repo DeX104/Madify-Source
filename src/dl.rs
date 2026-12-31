@@ -228,9 +228,57 @@ impl App {
         }
     }
 
+    /// Whether a download of `tab` may be remembered.
+    fn dl_keep(&self, tab: u64) -> bool {
+        !self.private && self.index(tab).is_none_or(|i| self.tabs[i].burn.is_none())
+    }
+
+    /// A download link is not a page: the address returns to the page being shown.
+    pub(super) fn dl_landed(&mut self, id: u64) {
+        if let Some(i) = self.index(id) {
+            let src = self.tabs[i].view.as_ref().map(|v| v.source()).unwrap_or_default();
+            if src.starts_with("http") || src.starts_with("file") {
+                self.tabs[i].url = src;
+            } else {
+                self.tabs[i].page = Page::Downloads;
+            }
+        }
+    }
+
+    /// Ask the server of a large download whether it hands the file out in parts. The engine waits meanwhile.
+    pub(super) fn dl_try(&mut self, a: engine::DlAsk) {
+        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let Some(v) = self.index(a.tab).and_then(|i| self.tabs[i].view.as_ref()) else { return a.begin() };
+        let (id, tx, hwnd) = (NEXT.fetch_add(1, Relaxed), self.split_tx.clone(), self.hwnd.0 as isize);
+        let (url, page, ua, name, total) = (a.url(), v.source(), v.agent(), a.path.clone(), a.total());
+        v.cookies_for(&url.clone(), move |cookie| {
+            std::thread::spawn(move || {
+                let _ = tx.send((id, crate::media::plexo::plan(&url, &page, &ua, &cookie, &name, total)));
+                let _ = unsafe { PostMessageW(Some(HWND(hwnd as _)), WM_SPLIT, WPARAM(0), LPARAM(0)) };
+            });
+        });
+        self.splits.push((id, a));
+    }
+
+    /// Take over the downloads that can be split, and leave the others to the engine.
+    pub(super) fn dl_plans(&mut self) {
+        while let Ok((id, plan)) = self.split_rx.try_recv() {
+            let Some(i) = self.splits.iter().position(|s| s.0 == id) else { continue };
+            let a = self.splits.remove(i).1;
+            let Some(plan) = plan else {
+                a.begin();
+                continue;
+            };
+            let (tab, path) = (a.tab, a.path.clone());
+            a.cancel();
+            let keep = self.dl_keep(tab);
+            self.dl_job(crate::media::plexo::start(plan, &path), keep);
+            self.dl_landed(tab);
+        }
+    }
+
     pub(super) fn dl_new(&mut self, tab: u64, op: ICoreWebView2DownloadOperation) {
-        let i = self.index(tab);
-        let keep = !self.private && i.is_none_or(|i| self.tabs[i].burn.is_none());
+        let keep = self.dl_keep(tab);
         let mut d = Dl {
             tab,
             host: host_of(&engine::dl_url(&op)).into(), op: Some(op), job: None, keep, path: PathBuf::new(), got: 0, total: 0, state: State::Run,
@@ -243,7 +291,10 @@ impl App {
     /// Start downloading an item from the media menu. It no longer depends on the tab it came from.
     pub(super) fn dl_media(&mut self, item: crate::media::MediaItem, cookie: String, keep: bool, dir: Option<PathBuf>) {
         let dir = dir.map_or_else(|| self.set.downloads.clone(), |d| d.display().to_string());
-        let job = crate::media::start_download(item, cookie, &dir);
+        self.dl_job(crate::media::start_download(item, cookie, &dir), keep);
+    }
+
+    fn dl_job(&mut self, job: std::sync::Arc<crate::media::Job>, keep: bool) {
         let mut d = Dl {
             tab: 0, host: job.host.clone(), op: None, job: Some(job), keep, path: PathBuf::new(), got: 0, total: 0, state: State::Run,
             why: "", marks: VecDeque::new(), speed: 0.0, active: Duration::ZERO, last: Instant::now(), gone: false,

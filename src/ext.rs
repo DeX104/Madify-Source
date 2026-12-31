@@ -78,6 +78,9 @@ impl App {
     /// over new rules; `Ev::BlockReady` follows.
     pub(super) fn switch_blocker(&self) -> bool {
         engine::ADBLOCK.set(self.set.adblock);
+        if self.set.adblock {
+            crate::brave::start(&self.dir);
+        }
         crate::blocker::set_scope(self.set.block_at, &self.set.block_sites);
         let mut fresh = crate::blocker::refit();
         let wait = fresh && self.tabs.iter().any(|t| t.view.is_some());

@@ -256,13 +256,13 @@ pub(super) fn inset(r: &RECT, d: i32) -> RECT {
     RECT { left: r.left + d, top: r.top + d, right: r.right - d, bottom: r.bottom - d }
 }
 
-pub(super) const TOGGLES: usize = 21;
+pub(super) const TOGGLES: usize = 22;
 
 /// Every switch in the settings, in the order of the numbers used by `toggle_row`.
 pub(super) fn toggles(s: &Settings) -> [bool; TOGGLES] {
     [
         s.adblock, s.bookmark_bar, s.restore, s.live_wall, s.updates, s.side_tabs, s.ram_cache, s.drive_sync, s.bar_home, s.side_slim, s.compact, s.mark_icons,
-        s.no_autoplay, s.ask_dl, !s.no_gpu, s.web_dark, s.plain_icons, !s.no_notes, !s.no_complete, !s.no_line, s.bar_fixed,
+        s.no_autoplay, s.ask_dl, !s.no_gpu, s.web_dark, s.plain_icons, !s.no_notes, !s.no_complete, !s.no_line, s.bar_fixed, s.split_dl,
     ]
 }
 
@@ -1669,6 +1669,7 @@ impl App {
                 let to = if self.set.downloads.is_empty() { crate::media::default_dir().display().to_string() } else { self.set.downloads.clone() };
                 self.set_button(c, f, "Folder unduhan", &to, "Ganti", 14, false);
                 self.set_toggle(c, f, "Tanya lokasi setiap mengunduh", "Pilih folder dan nama berkas sebelum unduhan dimulai", 13);
+                self.set_toggle(c, f, "Gabungkan jaringan saat mengunduh", "Berkas besar diambil lewat semua koneksi internet sekaligus, misalnya Wi-Fi dan kabel", 21);
             }
             PRIVACY => {
                 let n = engine::BLOCK_COUNT.get();
@@ -2295,6 +2296,10 @@ impl App {
                 20 => {
                     self.set.bar_fixed = !self.set.bar_fixed;
                     self.rescale();
+                }
+                21 => {
+                    self.set.split_dl = !self.set.split_dl;
+                    engine::SPLIT.set(self.set.split_dl);
                 }
                 _ => self.set.updates = !self.set.updates,
             },
